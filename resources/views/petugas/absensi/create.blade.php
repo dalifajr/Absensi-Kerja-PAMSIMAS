@@ -1,0 +1,752 @@
+@php($showBottomNav = false)
+@extends('layouts.app')
+
+@section('title', 'Input Absensi & Dokumentasi - HAMP 2026')
+
+@section('content')
+<div class="stack" style="padding-bottom: 84px;">
+    <div>
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+            <h1 class="page-title" style="margin:0;">Input Absensi Kerja</h1>
+            <a href="{{ route('petugas.daftar') }}" class="btn btn-outlined btn-sm">Batal</a>
+        </div>
+        <p class="page-subtitle" id="stepSubtitle">Langkah 1: Pilih petugas yang hadir dan jenis pekerjaan</p>
+    </div>
+
+    {{-- Indikator Langkah --}}
+    <div style="display:grid; grid-template-columns:repeat(3, 1fr); gap:6px;" aria-label="Progres Langkah">
+        <div id="pillStep1" style="height:6px; border-radius:4px; background:var(--primary);"></div>
+        <div id="pillStep2" style="height:6px; border-radius:4px; background:var(--surface-container-highest);"></div>
+        <div id="pillStep3" style="height:6px; border-radius:4px; background:var(--surface-container-highest);"></div>
+    </div>
+
+    {{-- Error Banner Async --}}
+    <div id="wizardErrorBanner" class="alert alert-error" style="display:none;" role="alert"></div>
+
+    <form id="absensiWizardForm" method="POST" action="{{ route('petugas.absensi.store') }}" enctype="multipart/form-data">
+        @csrf
+        <input type="hidden" name="idempotency_key" id="idempotencyKey" value="{{ $idempotencyKey }}">
+        <input type="hidden" name="latitude" id="latInput" value="">
+        <input type="hidden" name="longitude" id="lngInput" value="">
+
+        {{-- ==================== LANGKAH 1: TIM & JENIS PEKERJAAN ==================== --}}
+        <section id="step1Section" class="stack">
+            <div class="card">
+                <div class="form-group" style="margin-bottom:0;">
+                    <label class="form-label" for="tanggalInput">Tanggal Pekerjaan</label>
+                    <input id="tanggalInput" type="date" name="tanggal" class="form-control" value="{{ old('tanggal', now()->toDateString()) }}" required>
+                </div>
+            </div>
+
+            <div class="card">
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px; flex-wrap:wrap;">
+                    <div>
+                        <h2 class="section-title" style="margin:0;">Petugas yang Hadir</h2>
+                        <div class="muted" style="font-size:13px;" id="hadirCounterText">
+                            Semua petugas tercentang otomatis. Lepas centang jika ada yang tidak masuk.
+                        </div>
+                    </div>
+                    <div style="display:flex; gap:6px;">
+                        <button type="button" id="selectAllPetugasBtn" class="btn btn-tonal btn-sm">Semua</button>
+                        <button type="button" id="clearAllPetugasBtn" class="btn btn-outlined btn-sm">Reset</button>
+                    </div>
+                </div>
+
+                @if($petugasList->isEmpty())
+                    <div class="empty-state">Belum ada petugas aktif. Hubungi Admin untuk menambahkan petugas.</div>
+                @else
+                    <div class="grid-2" id="petugasListGrid">
+                        @foreach($petugasList as $p)
+                            <label class="check-card is-selected petugas-card" data-name="{{ $p->nama }}">
+                                <input type="checkbox" name="petugas_ids[]" value="{{ $p->id }}" class="petugas-checkbox" checked>
+                                <div style="min-width:0;">
+                                    <div style="font-weight:700; font-size:15px;">{{ $p->nama }}</div>
+                                    <div class="muted" style="font-size:12px;">{{ $p->jabatan ?: 'Petugas Lapangan' }}</div>
+                                </div>
+                            </label>
+                        @endforeach
+                    </div>
+                @endif
+            </div>
+
+            <div class="card">
+                <h2 class="section-title">Jenis Pekerjaan Hari Ini</h2>
+                <div class="grid-2">
+                    <label class="check-card is-selected jenis-card" data-jenis="sr">
+                        <input type="radio" name="jenis_pekerjaan" value="sr" checked>
+                        <div>
+                            <div style="font-weight:700; font-size:15px;">Pemasangan SR</div>
+                            <div class="muted" style="font-size:12px;">Lanjut pilih penerima manfaat &amp; upload foto (disarankan min. 5 foto)</div>
+                        </div>
+                    </label>
+                    <label class="check-card jenis-card" data-jenis="pipa">
+                        <input type="radio" name="jenis_pekerjaan" value="pipa">
+                        <div>
+                            <div style="font-weight:700; font-size:15px;">Pemasangan Jalur Pipa</div>
+                            <div class="muted" style="font-size:12px;">Langsung menuju upload foto pekerjaan jalur pipa</div>
+                        </div>
+                    </label>
+                </div>
+            </div>
+        </section>
+
+        {{-- ==================== LANGKAH 2: PILIH PENERIMA MANFAAT (KHUSUS SR) ==================== --}}
+        <section id="step2Section" class="stack" style="display:none;">
+            <div class="card">
+                <h2 class="section-title">Pilih Lokasi / Penerima Manfaat SR</h2>
+
+                <div class="form-group">
+                    <input id="penerimaSearchInput" type="search" enterkeyhint="search" class="form-control" placeholder="Ketik nama penerima manfaat atau nomor...">
+                </div>
+
+                <div class="chip-row" style="margin-bottom:12px;" id="penerimaStatusChips">
+                    <button type="button" class="chip is-active" data-filter="all">Semua</button>
+                    <button type="button" class="chip" data-filter="belum">Belum</button>
+                    <button type="button" class="chip" data-filter="progres">Progres</button>
+                    <button type="button" class="chip" data-filter="selesai">Selesai</button>
+                </div>
+
+                <input type="hidden" name="penerima_bantuan_id" id="selectedPenerimaId" value="{{ $preselectedPenerimaId ?? '' }}">
+
+                {{-- Kartu Penerima Terpilih --}}
+                <div id="selectedPenerimaBox" class="alert alert-info" style="display:none; margin-bottom:12px;">
+                    <div style="font-size:12px; opacity:0.85;">Penerima Manfaat Terpilih:</div>
+                    <div id="selectedPenerimaName" style="font-size:16px; font-weight:800;"></div>
+                    <div id="selectedPenerimaMeta" style="font-size:13px;"></div>
+                </div>
+
+                <div id="penerimaResultsList" class="stack" style="max-height: 310px; overflow-y: auto; padding-right: 4px;"></div>
+            </div>
+
+            <div class="card">
+                <h2 class="section-title">Lokasi Titik &amp; Status Hasil Pemasangan</h2>
+                <div class="form-group">
+                    <label class="form-label" for="srLokasiInput">Lokasi Titik Pemasangan (untuk Watermark Foto)</label>
+                    <input id="srLokasiInput" type="text" class="form-control" placeholder="Contoh: Dusun II RT 03 dekat Masjid">
+                    <div class="form-help">Otomatis ditambahkan dengan Desa {{ $setting->desa_default }}, Kec. {{ $setting->kecamatan_default }} pada watermark foto.</div>
+                </div>
+
+                <div class="form-group" style="margin-bottom:0;">
+                    <span class="form-label">Status Pemasangan SR Ini</span>
+                    <div class="grid-2">
+                        <label class="check-card is-selected status-sr-card">
+                            <input type="radio" name="status_sr_hasil" value="selesai" checked>
+                            <div>
+                                <div style="font-weight:700;">Tandai SR Selesai</div>
+                                <div class="muted" style="font-size:12px;">Pemasangan tuntas dan masuk hitungan realisasi</div>
+                            </div>
+                        </label>
+                        <label class="check-card status-sr-card">
+                            <input type="radio" name="status_sr_hasil" value="progres">
+                            <div>
+                                <div style="font-weight:700;">Masih Berlanjut (Progres)</div>
+                                <div class="muted" style="font-size:12px;">Pekerjaan akan dilanjutkan hari berikutnya</div>
+                            </div>
+                        </label>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        {{-- ==================== LANGKAH 3: DOKUMENTASI FOTO & KONFIRMASI ==================== --}}
+        <section id="step3Section" class="stack" style="display:none;">
+            {{-- Input Tambahan Khusus Jalur Pipa --}}
+            <div id="pipaFieldsCard" class="card" style="display:none;">
+                <h2 class="section-title">Detail Lokasi Pemasangan Jalur Pipa</h2>
+                <div class="grid-2">
+                    <div class="form-group">
+                        <label class="form-label" for="pipaLokasiInput">Lokasi / Segmen Jalur Pipa (untuk Watermark)</label>
+                        <input id="pipaLokasiInput" type="text" class="form-control" placeholder="Contoh: Jalur Utama Dusun I - RT 02">
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label" for="panjangPipaInput">Panjang Pipa Terpasang (Meter, Opsional)</label>
+                        <input id="panjangPipaInput" type="number" name="panjang_pipa_meter" inputmode="decimal" step="0.1" min="0" class="form-control" placeholder="Contoh: 120">
+                    </div>
+                </div>
+            </div>
+
+            {{-- Input hidden lokasi gabungan --}}
+            <input type="hidden" name="lokasi_titik" id="lokasiTitikFinal" value="">
+
+            {{-- Kartu Upload Foto & Auto-Watermark --}}
+            <div class="card">
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px; flex-wrap:wrap;">
+                    <h2 class="section-title" style="margin:0;">Foto Dokumentasi Kegiatan</h2>
+                    <span id="photoCountBadge" class="badge badge-neutral">0 foto</span>
+                </div>
+
+                {{-- Status GPS untuk Watermark --}}
+                <div class="card-tonal" style="margin-bottom:12px; display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+                    <div style="font-size:13px;" id="gpsStatusText">
+                        Mencari lokasi GPS perangkat untuk watermark foto...
+                    </div>
+                    <button type="button" id="retryGpsBtn" class="btn btn-outlined btn-sm" style="min-height:38px; font-size:12px;">Perbarui GPS</button>
+                </div>
+
+                {{-- Peringatan Soft Validation (< 5 foto untuk SR) --}}
+                <div id="srPhotoWarning" class="alert alert-warning" style="display:none;">
+                    Foto dokumentasi SR masih sedikit (<strong id="srPhotoWarningCount">0</strong>/5 disarankan). Anda tetap dapat menyimpan laporan, namun disarankan melengkapi minimal 5 foto.
+                </div>
+
+                <div id="srPhotoGood" class="alert alert-success" style="display:none;">
+                    Jumlah foto dokumentasi SR sudah memenuhi saran minimal 5 foto.
+                </div>
+
+                {{-- 2 Tombol Besar Terpisah: Kamera Langsung vs Galeri --}}
+                <div class="grid-2" style="margin-bottom:12px;">
+                    <button type="button" id="cameraBtn" class="btn btn-primary btn-full">
+                        Ambil dari Kamera
+                    </button>
+                    <button type="button" id="galleryBtn" class="btn btn-tonal btn-full">
+                        Pilih dari Galeri
+                    </button>
+                </div>
+
+                <input type="file" id="cameraInput" accept="image/*" capture="environment" style="display:none;">
+                <input type="file" id="galleryInput" accept="image/*" multiple style="display:none;">
+
+                {{-- Progres Antrean Kompresi & Watermark --}}
+                <div id="photoQueueStatus" class="alert alert-info" style="display:none;"></div>
+
+                {{-- Preview Grid Foto Ber-Watermark --}}
+                <div id="photoPreviewGrid" class="photo-grid"></div>
+                <p class="form-help" style="margin-top:8px;">
+                    Setiap foto otomatis dikompresi (hemat kuota) dan diberi watermark berisi nama penerima, lokasi titik pemasangan, koordinat GPS, serta tanggal dan jam.
+                </p>
+            </div>
+
+            {{-- Detail Kegiatan --}}
+            <div class="card">
+                <div class="form-group" style="margin-bottom:0;">
+                    <label class="form-label" for="detailKegiatanInput">Detail Kegiatan Lapangan</label>
+                    <textarea id="detailKegiatanInput" name="detail_kegiatan" class="form-textarea" placeholder="Contoh: Penggalian jalur pipa dinas, pemasangan clamp saddle, box meteran air, dan uji aliran..." required></textarea>
+                </div>
+            </div>
+
+            {{-- Kotak Konfirmasi Kehadiran Anti-Salah Bayar HOK --}}
+            <div class="card" style="background:var(--primary-container); border-color:#a8c7fa;">
+                <h2 class="section-title" style="color:var(--on-primary-container); margin-bottom:6px;">Konfirmasi Kehadiran &amp; Pekerjaan</h2>
+                <div id="confirmSummaryBox" style="font-size:14px; color:var(--on-primary-container);"></div>
+            </div>
+        </section>
+    </form>
+</div>
+
+{{-- Sticky Bottom Action Bar (Thumb-Zone) --}}
+<div class="sticky-action-bar">
+    <div class="sticky-action-bar-inner">
+        <button type="button" id="prevStepBtn" class="btn btn-outlined" style="display:none; min-width:110px;">Kembali</button>
+        <button type="button" id="nextStepBtn" class="btn btn-primary" style="flex:1;">Lanjut</button>
+        <button type="button" id="submitWizardBtn" class="btn btn-success" style="display:none; flex:1;">Simpan Absensi</button>
+    </div>
+</div>
+
+{{-- Overlay Upload Progres & Retry saat Sinyal Putus --}}
+<div id="uploadOverlay" style="display:none; position:fixed; inset:0; z-index:95; background:rgba(15,23,42,0.72); padding:20px; align-items:center; justify-content:center;">
+    <div class="card" style="max-width:380px; width:100%; text-align:center; padding:24px;">
+        <h3 id="uploadOverlayTitle" style="margin:0 0 8px;">Mengirim Absensi &amp; Foto...</h3>
+        <p id="uploadOverlayDesc" class="muted" style="margin:0 0 14px; font-size:14px;">Mohon tunggu, jangan tutup layar.</p>
+        <div class="progress-track" style="margin-bottom:14px;">
+            <div id="uploadProgressBar" class="progress-fill" style="width:15%;"></div>
+        </div>
+        <div id="uploadErrorActions" style="display:none; gap:8px; justify-content:center;">
+            <button type="button" id="retryUploadBtn" class="btn btn-primary btn-sm">Coba Kirim Ulang</button>
+            <button type="button" id="closeUploadOverlayBtn" class="btn btn-outlined btn-sm">Kembali ke Form</button>
+        </div>
+    </div>
+</div>
+@endsection
+
+@push('scripts')
+<script src="{{ asset('js/photo-watermark.js') }}"></script>
+<script>
+(function () {
+    const PENERIMA_DATA = @json($penerimaPayload);
+    const DESA_DEFAULT = @json($setting->desa_default);
+    const KEC_DEFAULT = @json($setting->kecamatan_default);
+    const PRESELECTED_ID = @json($preselectedPenerimaId);
+    const DRAFT_KEY = 'hamp_absensi_draft_v1';
+
+    let currentStep = 1;
+    let statusFilter = 'all';
+    let selectedPenerima = null;
+    let processedPhotos = []; // [{ file, previewUrl, sizeKb }]
+    let gpsCoords = { lat: null, lng: null };
+    let isProcessingPhotos = false;
+
+    const step1 = document.getElementById('step1Section');
+    const step2 = document.getElementById('step2Section');
+    const step3 = document.getElementById('step3Section');
+    const prevBtn = document.getElementById('prevStepBtn');
+    const nextBtn = document.getElementById('nextStepBtn');
+    const submitBtn = document.getElementById('submitWizardBtn');
+    const errBanner = document.getElementById('wizardErrorBanner');
+
+    function showError(msg) {
+        if (!msg) {
+            errBanner.style.display = 'none';
+            errBanner.textContent = '';
+            return;
+        }
+        errBanner.textContent = msg;
+        errBanner.style.display = 'block';
+        errBanner.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+
+    function getJenis() {
+        return document.querySelector('input[name="jenis_pekerjaan"]:checked')?.value || 'sr';
+    }
+
+    function getSelectedPetugas() {
+        const checked = [];
+        const unchecked = [];
+        document.querySelectorAll('.petugas-card').forEach((card) => {
+            const cb = card.querySelector('.petugas-checkbox');
+            const name = card.dataset.name;
+            if (cb.checked) checked.push({ id: cb.value, name });
+            else unchecked.push({ id: cb.value, name });
+        });
+        return { checked, unchecked };
+    }
+
+    function updatePetugasSummary() {
+        const { checked, unchecked } = getSelectedPetugas();
+        const total = checked.length + unchecked.length;
+        document.getElementById('hadirCounterText').innerHTML =
+            `<strong>Hadir: ${checked.length} dari ${total} petugas</strong>` +
+            (unchecked.length > 0 ? ` &middot; Tidak hadir: ${unchecked.map(u => u.name).join(', ')}` : ' (Semua hadir)');
+
+        document.querySelectorAll('.petugas-card').forEach((card) => {
+            card.classList.toggle('is-selected', card.querySelector('.petugas-checkbox').checked);
+        });
+        saveDraft();
+    }
+
+    document.querySelectorAll('.petugas-checkbox').forEach((cb) => {
+        cb.addEventListener('change', updatePetugasSummary);
+    });
+
+    document.getElementById('selectAllPetugasBtn')?.addEventListener('click', () => {
+        document.querySelectorAll('.petugas-checkbox').forEach((cb) => { cb.checked = true; });
+        updatePetugasSummary();
+    });
+
+    document.getElementById('clearAllPetugasBtn')?.addEventListener('click', () => {
+        document.querySelectorAll('.petugas-checkbox').forEach((cb) => { cb.checked = false; });
+        updatePetugasSummary();
+    });
+
+    document.querySelectorAll('input[name="jenis_pekerjaan"]').forEach((r) => {
+        r.addEventListener('change', () => {
+            document.querySelectorAll('.jenis-card').forEach((c) => {
+                c.classList.toggle('is-selected', c.querySelector('input').checked);
+            });
+            saveDraft();
+        });
+    });
+
+    document.querySelectorAll('input[name="status_sr_hasil"]').forEach((r) => {
+        r.addEventListener('change', () => {
+            document.querySelectorAll('.status-sr-card').forEach((c) => {
+                c.classList.toggle('is-selected', c.querySelector('input').checked);
+            });
+            saveDraft();
+        });
+    });
+
+    // Pencarian & List Penerima Manfaat (Client-Side Instant)
+    const searchInput = document.getElementById('penerimaSearchInput');
+    const resultsWrap = document.getElementById('penerimaResultsList');
+
+    function selectPenerima(item) {
+        selectedPenerima = item;
+        document.getElementById('selectedPenerimaId').value = item.id;
+        document.getElementById('selectedPenerimaBox').style.display = 'block';
+        document.getElementById('selectedPenerimaName').textContent = (item.no_urut ? `#${item.no_urut} ` : '') + item.nama;
+        document.getElementById('selectedPenerimaMeta').textContent = `ID: ${item.masked_id} | Status saat ini: ${item.status_label}`;
+
+        const srLokasi = document.getElementById('srLokasiInput');
+        if (item.lokasi_titik && !srLokasi.value) {
+            srLokasi.value = item.lokasi_titik;
+        }
+        renderPenerimaList();
+        saveDraft();
+    }
+
+    function renderPenerimaList() {
+        const q = (searchInput?.value || '').trim().toLowerCase();
+        const filtered = PENERIMA_DATA.filter((item) => {
+            if (statusFilter !== 'all' && item.status !== statusFilter) return false;
+            if (!q) return true;
+            return (
+                item.nama.toLowerCase().includes(q) ||
+                String(item.no_urut || '').includes(q) ||
+                (item.lokasi_titik || '').toLowerCase().includes(q) ||
+                (item.masked_id || '').toLowerCase().includes(q)
+            );
+        });
+
+        resultsWrap.innerHTML = '';
+        if (filtered.length === 0) {
+            resultsWrap.innerHTML = '<div class="empty-state" style="padding:18px;">Tidak ada nama penerima yang cocok.</div>';
+            return;
+        }
+
+        filtered.slice(0, 60).forEach((item) => {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'check-card' + (selectedPenerima && selectedPenerima.id === item.id ? ' is-selected' : '');
+            btn.style.width = '100%';
+            btn.style.textAlign = 'left';
+            btn.style.justifyContent = 'space-between';
+
+            btn.innerHTML = `
+                <div style="min-width:0;">
+                    <div style="font-weight:700; font-size:15px;">${item.no_urut ? '#' + item.no_urut + ' ' : ''}${escapeHtml(item.nama)}</div>
+                    <div class="muted" style="font-size:12px;">${escapeHtml(item.lokasi_titik || ('Desa ' + item.desa))} &middot; ${escapeHtml(item.masked_id)}</div>
+                </div>
+                <span class="badge badge-${item.status}" style="flex-shrink:0;">${escapeHtml(item.status_label)}</span>
+            `;
+            btn.addEventListener('click', () => selectPenerima(item));
+            resultsWrap.appendChild(btn);
+        });
+    }
+
+    function escapeHtml(str) {
+        return String(str || '')
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;');
+    }
+
+    searchInput?.addEventListener('input', renderPenerimaList);
+    document.querySelectorAll('#penerimaStatusChips .chip').forEach((chip) => {
+        chip.addEventListener('click', () => {
+            statusFilter = chip.dataset.filter;
+            document.querySelectorAll('#penerimaStatusChips .chip').forEach((c) => c.classList.remove('is-active'));
+            chip.classList.add('is-active');
+            renderPenerimaList();
+        });
+    });
+
+    // GPS Geolocation (Non-blocking)
+    function fetchGps() {
+        const statusEl = document.getElementById('gpsStatusText');
+        if (!navigator.geolocation) {
+            statusEl.textContent = 'Perangkat tidak mendukung GPS. Watermark tetap menampilkan lokasi teks & waktu.';
+            return;
+        }
+        statusEl.textContent = 'Mengambil koordinat GPS...';
+        navigator.geolocation.getCurrentPosition(
+            (pos) => {
+                gpsCoords.lat = pos.coords.latitude;
+                gpsCoords.lng = pos.coords.longitude;
+                document.getElementById('latInput').value = gpsCoords.lat.toFixed(7);
+                document.getElementById('lngInput').value = gpsCoords.lng.toFixed(7);
+                statusEl.innerHTML = `<strong>GPS Aktif:</strong> ${gpsCoords.lat.toFixed(5)}, ${gpsCoords.lng.toFixed(5)}`;
+            },
+            () => {
+                statusEl.textContent = 'GPS belum diizinkan/aktif. Watermark tetap berjalan dengan lokasi teks & waktu.';
+            },
+            { enableHighAccuracy: true, timeout: 8000, maximumAge: 60000 }
+        );
+    }
+    document.getElementById('retryGpsBtn')?.addEventListener('click', fetchGps);
+
+    // Upload Foto: Antrean Sekuensial + Watermark
+    const cameraInput = document.getElementById('cameraInput');
+    const galleryInput = document.getElementById('galleryInput');
+    document.getElementById('cameraBtn')?.addEventListener('click', () => cameraInput.click());
+    document.getElementById('galleryBtn')?.addEventListener('click', () => galleryInput.click());
+
+    function getCurrentLokasiText() {
+        if (getJenis() === 'sr') {
+            return (document.getElementById('srLokasiInput').value || '').trim();
+        }
+        return (document.getElementById('pipaLokasiInput').value || '').trim();
+    }
+
+    async function handleFileSelection(files) {
+        if (!files || files.length === 0) return;
+        isProcessingPhotos = true;
+        const queueEl = document.getElementById('photoQueueStatus');
+        queueEl.style.display = 'block';
+        submitBtn.disabled = true;
+
+        try {
+            const meta = {
+                jenisPekerjaan: getJenis(),
+                namaPenerima: selectedPenerima?.nama || '',
+                lokasiTitik: getCurrentLokasiText(),
+                desaDefault: DESA_DEFAULT,
+                kecamatanDefault: KEC_DEFAULT,
+                latitude: gpsCoords.lat,
+                longitude: gpsCoords.lng,
+            };
+
+            const batch = await window.HampPhotoEngine.processPhotoQueue(files, meta, (idx, total) => {
+                queueEl.textContent = `Mengompresi & memberi watermark foto ${idx} dari ${total}...`;
+            });
+
+            processedPhotos.push(...batch);
+            renderPhotoPreviews();
+        } catch (err) {
+            showError(err?.message || 'Gagal memproses salah satu foto. Coba pilih ulang foto tersebut.');
+        } finally {
+            queueEl.style.display = 'none';
+            isProcessingPhotos = false;
+            submitBtn.disabled = false;
+            cameraInput.value = '';
+            galleryInput.value = '';
+        }
+    }
+
+    cameraInput?.addEventListener('change', (e) => handleFileSelection(e.target.files));
+    galleryInput?.addEventListener('change', (e) => handleFileSelection(e.target.files));
+
+    function renderPhotoPreviews() {
+        const grid = document.getElementById('photoPreviewGrid');
+        const badge = document.getElementById('photoCountBadge');
+        const warnBox = document.getElementById('srPhotoWarning');
+        const goodBox = document.getElementById('srPhotoGood');
+        const jenis = getJenis();
+
+        badge.textContent = `${processedPhotos.length} foto`;
+        badge.className = 'badge ' + (processedPhotos.length > 0 ? 'badge-primary' : 'badge-neutral');
+
+        if (jenis === 'sr') {
+            if (processedPhotos.length < 5) {
+                warnBox.style.display = 'block';
+                goodBox.style.display = 'none';
+                document.getElementById('srPhotoWarningCount').textContent = String(processedPhotos.length);
+            } else {
+                warnBox.style.display = 'none';
+                goodBox.style.display = 'block';
+            }
+        } else {
+            warnBox.style.display = 'none';
+            goodBox.style.display = 'none';
+        }
+
+        grid.innerHTML = '';
+        processedPhotos.forEach((p, idx) => {
+            const card = document.createElement('div');
+            card.className = 'photo-thumb-card';
+            card.innerHTML = `
+                <img src="${p.previewUrl}" alt="Foto ${idx + 1}" style="cursor:pointer;">
+                <span style="position:absolute; left:6px; bottom:6px; background:rgba(0,0,0,0.72); color:#fff; font-size:11px; font-weight:700; padding:2px 6px; border-radius:6px;">${p.sizeKb} KB</span>
+                <button type="button" class="photo-remove-btn" aria-label="Hapus foto ${idx + 1}">&times;</button>
+            `;
+            card.querySelector('img').addEventListener('click', () => {
+                window.openPhotoLightbox(p.previewUrl, `Foto #${idx + 1} (${p.sizeKb} KB, Watermark Aktif)`);
+            });
+            card.querySelector('.photo-remove-btn').addEventListener('click', () => {
+                URL.revokeObjectURL(p.previewUrl);
+                processedPhotos.splice(idx, 1);
+                renderPhotoPreviews();
+            });
+            grid.appendChild(card);
+        });
+    }
+
+    function updateConfirmationBox() {
+        const { checked, unchecked } = getSelectedPetugas();
+        const jenis = getJenis();
+        const tgl = document.getElementById('tanggalInput').value;
+        const lokasi = getCurrentLokasiText() || `Desa ${DESA_DEFAULT}, Kec. ${KEC_DEFAULT}`;
+
+        let html = `<div><strong>Tanggal:</strong> ${escapeHtml(tgl)}</div>`;
+        html += `<div><strong>Pekerjaan:</strong> ${jenis === 'sr' ? 'Pemasangan SR' : 'Pemasangan Jalur Pipa'}</div>`;
+        if (jenis === 'sr' && selectedPenerima) {
+            const st = document.querySelector('input[name="status_sr_hasil"]:checked')?.value === 'selesai' ? 'Selesai' : 'Progres';
+            html += `<div><strong>Penerima:</strong> ${escapeHtml(selectedPenerima.nama)} (${st})</div>`;
+        }
+        html += `<div><strong>Lokasi:</strong> ${escapeHtml(lokasi)}</div>`;
+        html += `<div style="margin-top:6px;"><strong>Hadir (${checked.length}):</strong> ${escapeHtml(checked.map(c => c.name).join(', '))}</div>`;
+        if (unchecked.length > 0) {
+            html += `<div style="margin-top:4px; color:#8a4b00;"><strong>Tidak Hadir (${unchecked.length}):</strong> ${escapeHtml(unchecked.map(u => u.name).join(', '))}</div>`;
+        }
+        document.getElementById('confirmSummaryBox').innerHTML = html;
+    }
+
+    function goToStep(step) {
+        showError('');
+        currentStep = step;
+        const jenis = getJenis();
+
+        step1.style.display = step === 1 ? 'block' : 'none';
+        step2.style.display = step === 2 ? 'block' : 'none';
+        step3.style.display = step === 3 ? 'block' : 'none';
+
+        document.getElementById('pillStep1').style.background = 'var(--primary)';
+        document.getElementById('pillStep2').style.background = step >= 2 ? 'var(--primary)' : 'var(--surface-container-highest)';
+        document.getElementById('pillStep3').style.background = step >= 3 ? 'var(--primary)' : 'var(--surface-container-highest)';
+
+        const subtitles = {
+            1: 'Langkah 1: Pilih petugas yang hadir dan jenis pekerjaan',
+            2: 'Langkah 2: Pilih nama penerima manfaat & lokasi titik SR',
+            3: 'Langkah 3: Unggah foto dokumentasi ber-watermark & simpan',
+        };
+        document.getElementById('stepSubtitle').textContent = subtitles[step];
+
+        prevBtn.style.display = step > 1 ? 'inline-flex' : 'none';
+        nextBtn.style.display = step < 3 ? 'inline-flex' : 'none';
+        submitBtn.style.display = step === 3 ? 'inline-flex' : 'none';
+
+        if (step === 2) {
+            renderPenerimaList();
+        }
+        if (step === 3) {
+            document.getElementById('pipaFieldsCard').style.display = jenis === 'pipa' ? 'block' : 'none';
+            fetchGps();
+            renderPhotoPreviews();
+            updateConfirmationBox();
+        }
+
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    nextBtn.addEventListener('click', () => {
+        const jenis = getJenis();
+        if (currentStep === 1) {
+            const { checked } = getSelectedPetugas();
+            if (checked.length === 0) {
+                showError('Pilih minimal 1 petugas yang hadir terlebih dahulu.');
+                return;
+            }
+            if (jenis === 'pipa') {
+                goToStep(3);
+            } else {
+                goToStep(2);
+            }
+        } else if (currentStep === 2) {
+            if (!selectedPenerima) {
+                showError('Pilih nama penerima manfaat untuk pemasangan SR terlebih dahulu.');
+                return;
+            }
+            goToStep(3);
+        }
+    });
+
+    prevBtn.addEventListener('click', () => {
+        if (currentStep === 3 && getJenis() === 'pipa') {
+            goToStep(1);
+        } else {
+            goToStep(Math.max(1, currentStep - 1));
+        }
+    });
+
+    // Submit Asinkron dengan Progress Overlay + Retry saat Sinyal Putus
+    async function submitAbsensi() {
+        if (isProcessingPhotos) {
+            showError('Tunggu hingga proses kompresi & watermark foto selesai.');
+            return;
+        }
+        const detail = document.getElementById('detailKegiatanInput').value.trim();
+        if (!detail) {
+            showError('Detail kegiatan lapangan wajib diisi sebelum menyimpan.');
+            document.getElementById('detailKegiatanInput').focus();
+            return;
+        }
+
+        document.getElementById('lokasiTitikFinal').value = getCurrentLokasiText();
+        showError('');
+
+        const overlay = document.getElementById('uploadOverlay');
+        const titleEl = document.getElementById('uploadOverlayTitle');
+        const descEl = document.getElementById('uploadOverlayDesc');
+        const barEl = document.getElementById('uploadProgressBar');
+        const errActions = document.getElementById('uploadErrorActions');
+
+        overlay.style.display = 'flex';
+        errActions.style.display = 'none';
+        titleEl.textContent = 'Mengirim Absensi & Foto...';
+        descEl.textContent = `Mengunggah data beserta ${processedPhotos.length} foto terkompresi...`;
+        barEl.style.width = '35%';
+
+        const formData = new FormData(document.getElementById('absensiWizardForm'));
+        processedPhotos.forEach((p) => {
+            formData.append('photos[]', p.file, p.file.name);
+        });
+
+        try {
+            const resp = await fetch(@json(route('petugas.absensi.store')), {
+                method: 'POST',
+                headers: {
+                    'Accept': 'application/json',
+                    'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').content,
+                },
+                body: formData,
+            });
+
+            barEl.style.width = '85%';
+            const data = await resp.json().catch(() => ({}));
+
+            if (!resp.ok) {
+                const firstErr = data.errors ? Object.values(data.errors)[0][0] : (data.message || 'Gagal menyimpan data.');
+                throw new Error(firstErr);
+            }
+
+            barEl.style.width = '100%';
+            sessionStorage.removeItem(DRAFT_KEY);
+            window.location.href = data.redirect_url || @json(route('petugas.daftar'));
+        } catch (err) {
+            titleEl.textContent = 'Pengiriman Terganggu';
+            descEl.textContent = (err?.message || 'Koneksi terputus.') + ' Data dan foto Anda tetap aman di layar ini.';
+            barEl.style.width = '100%';
+            errActions.style.display = 'flex';
+        }
+    }
+
+    submitBtn.addEventListener('click', submitAbsensi);
+    document.getElementById('retryUploadBtn')?.addEventListener('click', submitAbsensi);
+    document.getElementById('closeUploadOverlayBtn')?.addEventListener('click', () => {
+        document.getElementById('uploadOverlay').style.display = 'none';
+    });
+
+    // Auto-Save Draft ke sessionStorage agar tidak hilang saat HP pindah aplikasi
+    function saveDraft() {
+        try {
+            const { checked } = getSelectedPetugas();
+            sessionStorage.setItem(DRAFT_KEY, JSON.stringify({
+                tanggal: document.getElementById('tanggalInput').value,
+                petugasIds: checked.map((c) => c.id),
+                jenis: getJenis(),
+                penerimaId: selectedPenerima?.id || null,
+                srLokasi: document.getElementById('srLokasiInput').value,
+                pipaLokasi: document.getElementById('pipaLokasiInput').value,
+                panjangPipa: document.getElementById('panjangPipaInput').value,
+                detail: document.getElementById('detailKegiatanInput').value,
+            }));
+        } catch (_) {}
+    }
+
+    ['tanggalInput', 'srLokasiInput', 'pipaLokasiInput', 'panjangPipaInput', 'detailKegiatanInput'].forEach((id) => {
+        document.getElementById(id)?.addEventListener('input', saveDraft);
+    });
+
+    // Restore preselected penerima atau draft sebelumnya
+    if (PRESELECTED_ID) {
+        const match = PENERIMA_DATA.find((p) => p.id === PRESELECTED_ID);
+        if (match) selectPenerima(match);
+    } else {
+        try {
+            const saved = JSON.parse(sessionStorage.getItem(DRAFT_KEY) || 'null');
+            if (saved) {
+                if (saved.detail) document.getElementById('detailKegiatanInput').value = saved.detail;
+                if (saved.srLokasi) document.getElementById('srLokasiInput').value = saved.srLokasi;
+                if (saved.pipaLokasi) document.getElementById('pipaLokasiInput').value = saved.pipaLokasi;
+                if (saved.panjangPipa) document.getElementById('panjangPipaInput').value = saved.panjangPipa;
+                if (saved.penerimaId) {
+                    const m = PENERIMA_DATA.find((p) => p.id === saved.penerimaId);
+                    if (m) selectPenerima(m);
+                }
+            }
+        } catch (_) {}
+    }
+
+    updatePetugasSummary();
+})();
+</script>
+@endpush

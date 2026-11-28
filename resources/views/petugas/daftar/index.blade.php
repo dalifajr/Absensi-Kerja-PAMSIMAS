@@ -1,0 +1,158 @@
+@extends('layouts.app')
+
+@section('title', 'Daftar Pekerjaan & Penerima Manfaat - HAMP 2026')
+
+@section('content')
+<div class="stack">
+    <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+        <div>
+            <h1 class="page-title" style="margin:0;">Data Pekerjaan &amp; Penerima</h1>
+            <p class="page-subtitle">Pantau daftar penerima manfaat dan riwayat dokumentasi pekerjaan dalam satu menu.</p>
+        </div>
+        <a href="{{ route('petugas.absensi.create') }}" class="btn btn-primary btn-sm">+ Input Absen</a>
+    </div>
+
+    {{-- Segmented Tabs: Penerima Manfaat vs Riwayat Pekerjaan --}}
+    <div class="segmented-tabs" role="tablist">
+        <a href="{{ route('petugas.daftar', ['tab' => 'penerima', 'q' => $search]) }}"
+           class="segmented-tab {{ $tab === 'penerima' ? 'is-active' : '' }}" role="tab" aria-selected="{{ $tab === 'penerima' ? 'true' : 'false' }}">
+            Penerima ({{ $counts['semua'] }})
+        </a>
+        <a href="{{ route('petugas.daftar', ['tab' => 'pekerjaan', 'q' => $search]) }}"
+           class="segmented-tab {{ $tab === 'pekerjaan' ? 'is-active' : '' }}" role="tab" aria-selected="{{ $tab === 'pekerjaan' ? 'true' : 'false' }}">
+            Pekerjaan ({{ $counts['pekerjaan'] }})
+        </a>
+    </div>
+
+    {{-- Pencarian & Filter --}}
+    <section class="card" style="padding:14px;">
+        <form method="GET" action="{{ route('petugas.daftar') }}" style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:10px;">
+            <input type="hidden" name="tab" value="{{ $tab }}">
+            @if($tab === 'penerima' && $status)
+                <input type="hidden" name="status" value="{{ $status }}">
+            @endif
+            @if($tab === 'pekerjaan' && $jenis)
+                <input type="hidden" name="jenis" value="{{ $jenis }}">
+            @endif
+            <input type="search" name="q" value="{{ $search }}" enterkeyhint="search" class="form-control" placeholder="{{ $tab === 'penerima' ? 'Cari nama penerima manfaat...' : 'Cari nama penerima, lokasi, atau kegiatan...' }}" style="flex:1; min-width:190px;">
+            <button type="submit" class="btn btn-primary btn-sm">Cari</button>
+            @if($search || $status || $jenis)
+                <a href="{{ route('petugas.daftar', ['tab' => $tab]) }}" class="btn btn-outlined btn-sm">Reset</a>
+            @endif
+        </form>
+
+        @if($tab === 'penerima')
+            <div class="chip-row">
+                <a href="{{ route('petugas.daftar', ['tab' => 'penerima', 'q' => $search]) }}" class="chip {{ $status === '' ? 'is-active' : '' }}">Semua ({{ $counts['semua'] }})</a>
+                <a href="{{ route('petugas.daftar', ['tab' => 'penerima', 'q' => $search, 'status' => 'belum']) }}" class="chip {{ $status === 'belum' ? 'is-active' : '' }}">Belum ({{ $counts['belum'] }})</a>
+                <a href="{{ route('petugas.daftar', ['tab' => 'penerima', 'q' => $search, 'status' => 'progres']) }}" class="chip {{ $status === 'progres' ? 'is-active' : '' }}">Progres ({{ $counts['progres'] }})</a>
+                <a href="{{ route('petugas.daftar', ['tab' => 'penerima', 'q' => $search, 'status' => 'selesai']) }}" class="chip {{ $status === 'selesai' ? 'is-active' : '' }}">Selesai ({{ $counts['selesai'] }})</a>
+            </div>
+        @else
+            <div class="chip-row">
+                <a href="{{ route('petugas.daftar', ['tab' => 'pekerjaan', 'q' => $search]) }}" class="chip {{ $jenis === '' ? 'is-active' : '' }}">Semua</a>
+                <a href="{{ route('petugas.daftar', ['tab' => 'pekerjaan', 'q' => $search, 'jenis' => 'sr']) }}" class="chip {{ $jenis === 'sr' ? 'is-active' : '' }}">Pemasangan SR</a>
+                <a href="{{ route('petugas.daftar', ['tab' => 'pekerjaan', 'q' => $search, 'jenis' => 'pipa']) }}" class="chip {{ $jenis === 'pipa' ? 'is-active' : '' }}">Jalur Pipa</a>
+            </div>
+        @endif
+    </section>
+
+    {{-- KONTEN TAB 1: LIST PENERIMA MANFAAT --}}
+    @if($tab === 'penerima')
+        @if($penerimaList->isEmpty())
+            <div class="empty-state">Tidak ada penerima manfaat yang cocok dengan filter saat ini.</div>
+        @else
+            <div class="stack">
+                @foreach($penerimaList as $p)
+                    <a href="{{ route('petugas.penerima.show', $p) }}" class="card" style="display:flex; justify-content:space-between; align-items:center; gap:12px; color:inherit;">
+                        <div style="min-width:0;">
+                            <div style="font-weight:700; font-size:15px;">
+                                @if($p->no_urut_pdf)
+                                    <span class="muted">#{{ $p->no_urut_pdf }}</span>
+                                @endif
+                                {{ $p->nama }}
+                            </div>
+                            <div class="muted" style="font-size:13px;">
+                                {{ $p->fullLokasi() }}
+                            </div>
+                            <div class="muted" style="font-size:12px; margin-top:2px;">
+                                ID: {{ $p->maskedIdCpm() }}
+                                @if($p->absensi_kegiatan_count > 0)
+                                    &middot; <strong>{{ $p->absensi_kegiatan_count }} laporan</strong>
+                                @endif
+                            </div>
+                        </div>
+                        <span class="badge badge-{{ $p->status }}" style="flex-shrink:0;">{{ $p->statusLabel() }}</span>
+                    </a>
+                @endforeach
+            </div>
+
+            <div style="margin-top:12px;">
+                {{ $penerimaList->links() }}
+            </div>
+        @endif
+    @else
+        {{-- KONTEN TAB 2: DAFTAR PEKERJAAN --}}
+        @if($pekerjaanList->isEmpty())
+            <div class="empty-state">
+                <div style="font-weight:700; margin-bottom:4px;">Belum ada laporan pekerjaan</div>
+                <p class="muted" style="margin:0 0 12px; font-size:14px;">Mulai catat absensi dan unggah foto dokumentasi lapangan.</p>
+                <a href="{{ route('petugas.absensi.create') }}" class="btn btn-primary btn-sm">Input Absensi Sekarang</a>
+            </div>
+        @else
+            <div class="stack">
+                @foreach($pekerjaanList as $k)
+                    <article class="card">
+                        <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px; flex-wrap:wrap;">
+                            <div>
+                                <span class="badge {{ $k->isSr() ? 'badge-primary' : 'badge-neutral' }}">{{ $k->jenisLabel() }}</span>
+                                @if($k->status_sr_hasil)
+                                    <span class="badge badge-{{ $k->status_sr_hasil }}">{{ ucfirst($k->status_sr_hasil) }}</span>
+                                @endif
+                            </div>
+                            <span class="muted" style="font-size:12px; font-weight:600;">{{ $k->tanggal->translatedFormat('d M Y') }}</span>
+                        </div>
+
+                        <h2 style="margin:8px 0 2px; font-size:16px;">
+                            @if($k->penerimaBantuan)
+                                <a href="{{ route('petugas.penerima.show', $k->penerimaBantuan) }}" style="color:var(--on-surface);">
+                                    {{ $k->penerimaBantuan->nama }}
+                                </a>
+                            @else
+                                Pemasangan Jalur Pipa {{ $k->panjang_pipa_meter ? '(' . number_format((float) $k->panjang_pipa_meter, 1, ',', '.') . ' meter)' : '' }}
+                            @endif
+                        </h2>
+
+                        @if($k->lokasi_titik)
+                            <div class="muted" style="font-size:13px;">Lokasi: {{ $k->lokasi_titik }}</div>
+                        @endif
+
+                        <p style="margin:8px 0; font-size:14px;">{{ $k->detail_kegiatan }}</p>
+
+                        <div class="muted" style="font-size:12px; margin-bottom:10px;">
+                            Petugas hadir ({{ $k->petugas->count() }}):
+                            <strong>{{ $k->petugas->pluck('nama')->implode(', ') }}</strong>
+                        </div>
+
+                        @if($k->fotoKegiatan->isNotEmpty())
+                            <div class="photo-grid">
+                                @foreach($k->fotoKegiatan as $foto)
+                                    <div class="photo-thumb-card" style="cursor:pointer;" onclick="window.openPhotoLightbox('{{ $foto->url() }}', '{{ addslashes($k->penerimaBantuan?->nama ?? $k->jenisLabel()) }} - {{ $k->tanggal->translatedFormat('d M Y') }}')">
+                                        <img src="{{ $foto->url() }}" alt="Foto dokumentasi" loading="lazy">
+                                    </div>
+                                @endforeach
+                            </div>
+                        @else
+                            <div class="muted" style="font-size:12px;">Tidak ada foto dilampirkan.</div>
+                        @endif
+                    </article>
+                @endforeach
+            </div>
+
+            <div style="margin-top:12px;">
+                {{ $pekerjaanList->links() }}
+            </div>
+        @endif
+    @endif
+</div>
+@endsection

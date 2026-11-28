@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+# ==============================================================================
+# Skrip Pembaruan Cepat (Zero-Reinstall) - HAMP PAMSIMAS 2026 (Ubuntu 24.04)
+# Jalankan: sudo bash /var/www/hamp-pamsimas/deploy/update.sh
+# ==============================================================================
+
+set -euo pipefail
+
+APP_DIR="/var/www/hamp-pamsimas"
+PHP_VER="8.3"
+
+if [[ "${EUID}" -ne 0 ]]; then
+    echo "[ERROR] Jalankan sebagai root: sudo bash $0" >&2
+    exit 1
+fi
+
+cd "${APP_DIR}"
+
+echo "[INFO] Mengaktifkan mode maintenance sementara..."
+sudo -u www-data php artisan down --retry=30 || true
+
+if [[ -d "${APP_DIR}/.git" ]]; then
+    echo "[INFO] Menarik pembaruan terbaru dari Git..."
+    git config --global --add safe.directory "${APP_DIR}" 2>/dev/null || true
+    git pull --ff-only
+fi
+
+echo "[INFO] Memperbarui dependensi Composer..."
+export COMPOSER_ALLOW_SUPERUSER=1
+composer install --no-dev --optimize-autoloader --no-interaction
+
+echo "[INFO] Menjalankan migrasi database..."
+php artisan migrate --force
+
+echo "[INFO] Memperbarui cache konfigurasi, rute, dan tampilan..."
+php artisan config:cache
+php artisan route:cache
+php artisan view:cache
+
+chown -R www-data:www-data "${APP_DIR}/storage" "${APP_DIR}/bootstrap/cache"
+systemctl reload "php${PHP_VER}-fpm"
+
+sudo -u www-data php artisan up
+echo "[OK] Pembaruan HAMP PAMSIMAS 2026 selesai."

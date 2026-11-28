@@ -1,0 +1,69 @@
+@extends('layouts.app')
+
+@section('title', $penerima->nama . ' - Detail Penerima HAMP 2026')
+
+@section('content')
+<div class="stack">
+    <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+        <a href="{{ route('petugas.daftar', ['tab' => 'penerima']) }}" class="btn btn-outlined btn-sm">&larr; Kembali</a>
+        <a href="{{ route('petugas.absensi.create', ['penerima_id' => $penerima->id]) }}" class="btn btn-primary btn-sm">Input Kerja SR Ini</a>
+    </div>
+
+    <section class="card">
+        <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:10px;">
+            <div>
+                <div class="muted" style="font-size:12px; font-weight:700;">
+                    PENERIMA MANFAAT {{ $penerima->no_urut_pdf ? '#' . $penerima->no_urut_pdf : '' }}
+                </div>
+                <h1 class="page-title" style="margin-top:2px;">{{ $penerima->nama }}</h1>
+                <div class="muted" style="font-size:14px;">{{ $penerima->fullLokasi() }}</div>
+                <div class="muted" style="font-size:13px; margin-top:4px;">ID CPM: {{ $penerima->maskedIdCpm() }}</div>
+            </div>
+            <span class="badge badge-{{ $penerima->status }}">{{ $penerima->statusLabel() }}</span>
+        </div>
+
+        @if($penerima->tanggal_selesai)
+            <div class="alert alert-success" style="margin:12px 0 0;">
+                Pemasangan SR selesai pada {{ $penerima->tanggal_selesai->translatedFormat('d M Y') }}.
+            </div>
+        @endif
+    </section>
+
+    <section class="stack">
+        <h2 class="section-title" style="margin:0;">Riwayat Pekerjaan &amp; Dokumentasi ({{ $penerima->absensiKegiatan->count() }})</h2>
+
+        @if($penerima->absensiKegiatan->isEmpty())
+            <div class="empty-state">
+                <div style="font-weight:700; margin-bottom:4px;">Belum ada laporan pemasangan</div>
+                <p class="muted" style="margin:0 0 12px; font-size:14px;">Klik tombol di bawah untuk mulai mencatat absensi dan foto pemasangan SR ini.</p>
+                <a href="{{ route('petugas.absensi.create', ['penerima_id' => $penerima->id]) }}" class="btn btn-primary btn-sm">Catat Pemasangan SR</a>
+            </div>
+        @else
+            @foreach($penerima->absensiKegiatan as $k)
+                <article class="card">
+                    <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+                        <strong>{{ $k->tanggal->translatedFormat('d M Y') }}</strong>
+                        @if($k->status_sr_hasil)
+                            <span class="badge badge-{{ $k->status_sr_hasil }}">{{ ucfirst($k->status_sr_hasil) }}</span>
+                        @endif
+                    </div>
+                    <p style="margin:8px 0; font-size:14px;">{{ $k->detail_kegiatan }}</p>
+                    <div class="muted" style="font-size:12px; margin-bottom:10px;">
+                        Petugas ({{ $k->petugas->count() }}): <strong>{{ $k->petugas->pluck('nama')->implode(', ') }}</strong>
+                    </div>
+
+                    @if($k->fotoKegiatan->isNotEmpty())
+                        <div class="photo-grid">
+                            @foreach($k->fotoKegiatan as $foto)
+                                <div class="photo-thumb-card" style="cursor:pointer;" onclick="window.openPhotoLightbox('{{ $foto->url() }}', '{{ addslashes($penerima->nama) }} - {{ $k->tanggal->translatedFormat('d M Y') }}')">
+                                    <img src="{{ $foto->url() }}" alt="Foto SR {{ $penerima->nama }}" loading="lazy">
+                                </div>
+                            @endforeach
+                        </div>
+                    @endif
+                </article>
+            @endforeach
+        @endif
+    </section>
+</div>
+@endsection

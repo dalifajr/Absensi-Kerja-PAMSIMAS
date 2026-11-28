@@ -1,0 +1,19 @@
+{
+  "name": "Absensi HAMP PAMSIMAS 2026",
+  "short_name": "HAMP 2026",
+  "description": "Sistem Absensi Kerja, Dokumentasi SR & Jalur Pipa, dan Rekap HOK HAMP PAMSIMAS 2026",
+  "start_url": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#f8fafd",
+  "theme_color": "#0b57d0",
+  "lang": "id",
+  "icons": [
+    {
+      "src": "/icons/app-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

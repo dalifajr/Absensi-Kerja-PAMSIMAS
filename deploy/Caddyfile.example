@@ -1,0 +1,22 @@
+absensi.domainanda.com {
+    root * /var/www/hamp-pamsimas/public
+    encode zstd gzip
+
+    request_body {
+        max_size 48MB
+    }
+
+    php_fastcgi unix//run/php/php8.3-fpm.sock
+    file_server
+
+    header {
+        X-Frame-Options "SAMEORIGIN"
+        X-Content-Type-Options "nosniff"
+        Referrer-Policy "strict-origin-when-cross-origin"
+    }
+
+    @blocked {
+        path /.env* /storage/logs/*
+    }
+    respond @blocked 403
+}

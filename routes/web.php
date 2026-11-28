@@ -1,0 +1,92 @@
+<?php
+
+use App\Http\Controllers\Admin\AbsensiModerationController;
+use App\Http\Controllers\Admin\AdminAuthController;
+use App\Http\Controllers\Admin\AdminDashboardController;
+use App\Http\Controllers\Admin\PenerimaBantuanController;
+use App\Http\Controllers\Admin\PetugasController;
+use App\Http\Controllers\Admin\ProjectSettingController;
+use App\Http\Controllers\Admin\RekapHokController;
+use App\Http\Controllers\Petugas\AbsensiController;
+use App\Http\Controllers\Petugas\PekerjaanPenerimaController;
+use App\Http\Controllers\Petugas\RekapPetugasController;
+use App\Http\Controllers\PetugasPinAuthController;
+use App\Http\Controllers\PublicDashboardController;
+use Illuminate\Support\Facades\Route;
+use Illuminate\Support\Facades\Storage;
+
+// Halaman Awal Publik: Dashboard Ringkasan Informatif Saja
+Route::get('/', [PublicDashboardController::class, 'index'])->name('home');
+
+// Penyajian foto dokumentasi yang andal baik di Ubuntu maupun lingkungan non-symlink
+Route::get('/media/{path}', function (string $path) {
+    $cleanPath = ltrim(str_replace(['..', '\\'], ['', '/'], $path), '/');
+    abort_unless(str_starts_with($cleanPath, 'kegiatan/'), 404);
+    abort_unless(Storage::disk('public')->exists($cleanPath), 404);
+
+    return Storage::disk('public')->response($cleanPath, null, [
+        'Cache-Control' => 'public, max-age=86400',
+    ]);
+})->where('path', '.*')->name('media.show');
+
+// Login & Logout Petugas Absen (PIN 4 Digit)
+Route::prefix('petugas')->name('petugas.')->group(function () {
+    Route::get('/login', [PetugasPinAuthController::class, 'showLogin'])->name('login');
+    Route::post('/login', [PetugasPinAuthController::class, 'authenticate'])->name('login.submit');
+    Route::post('/logout', [PetugasPinAuthController::class, 'logout'])->name('logout');
+
+    // Portal Petugas (Terproteksi PIN 4 Digit atau Login Admin)
+    Route::middleware('petugas.pin')->group(function () {
+        Route::get('/absensi/buat', [AbsensiController::class, 'create'])->name('absensi.create');
+        Route::post('/absensi', [AbsensiController::class, 'store'])->name('absensi.store');
+
+        // Menu Gabungan: Daftar Pekerjaan & List Penerima Bantuan
+        Route::get('/daftar', [PekerjaanPenerimaController::class, 'index'])->name('daftar');
+        Route::get('/penerima/{penerima}', [PekerjaanPenerimaController::class, 'showPenerima'])->name('penerima.show');
+
+        // Rekap Absensi (HOK Petugas)
+        Route::get('/rekap', [RekapPetugasController::class, 'index'])->name('rekap');
+    });
+});
+
+// Panel Admin (Email + Password)
+Route::prefix('admin')->name('admin.')->group(function () {
+    Route::get('/login', [AdminAuthController::class, 'showLogin'])->name('login');
+    Route::post('/login', [AdminAuthController::class, 'authenticate'])->name('login.submit');
+
+    Route::middleware('auth')->group(function () {
+        Route::post('/logout', [AdminAuthController::class, 'logout'])->name('logout');
+
+        Route::get('/', [AdminDashboardController::class, 'index'])->name('dashboard');
+
+        // Kelola Petugas + Tarif HOK Khusus
+        Route::get('/petugas', [PetugasController::class, 'index'])->name('petugas.index');
+        Route::post('/petugas', [PetugasController::class, 'store'])->name('petugas.store');
+        Route::put('/petugas/{petuga}', [PetugasController::class, 'update'])->name('petugas.update');
+        Route::delete('/petugas/{petuga}', [PetugasController::class, 'destroy'])->name('petugas.destroy');
+
+        // Kelola Penerima Bantuan + Import PDF
+        Route::get('/penerima', [PenerimaBantuanController::class, 'index'])->name('penerima.index');
+        Route::post('/penerima', [PenerimaBantuanController::class, 'store'])->name('penerima.store');
+        Route::put('/penerima/{penerima}', [PenerimaBantuanController::class, 'update'])->name('penerima.update');
+        Route::delete('/penerima/{penerima}', [PenerimaBantuanController::class, 'destroy'])->name('penerima.destroy');
+
+        Route::get('/penerima/import', [PenerimaBantuanController::class, 'showImport'])->name('penerima.import');
+        Route::post('/penerima/import/preview', [PenerimaBantuanController::class, 'previewImport'])->name('penerima.import.preview');
+        Route::post('/penerima/import/commit', [PenerimaBantuanController::class, 'commitImport'])->name('penerima.import.commit');
+
+        // Pengaturan Proyek, Target, Tarif HOK Default & PIN 4 Digit
+        Route::get('/pengaturan', [ProjectSettingController::class, 'edit'])->name('pengaturan.edit');
+        Route::put('/pengaturan', [ProjectSettingController::class, 'update'])->name('pengaturan.update');
+        Route::post('/pengaturan/pin', [ProjectSettingController::class, 'updatePin'])->name('pengaturan.pin');
+
+        // Rekap HOK & Estimasi Pembayaran Upah
+        Route::get('/rekap-hok', [RekapHokController::class, 'index'])->name('rekap-hok.index');
+        Route::get('/rekap-hok/export', [RekapHokController::class, 'exportCsv'])->name('rekap-hok.export');
+
+        // Moderasi Log Absensi & Foto
+        Route::get('/absensi', [AbsensiModerationController::class, 'index'])->name('absensi.index');
+        Route::delete('/absensi/{absensi}', [AbsensiModerationController::class, 'destroy'])->name('absensi.destroy');
+        Route::delete('/foto/{foto}', [AbsensiModerationController::class, 'destroyFoto'])->name('foto.destroy');
+    });
+});

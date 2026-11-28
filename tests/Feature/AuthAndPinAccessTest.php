@@ -1,0 +1,93 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\ProjectSetting;
+use App\Models\User;
+use Database\Seeders\DatabaseSeeder;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Tests\TestCase;
+
+class AuthAndPinAccessTest extends TestCase
+{
+    use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->seed(DatabaseSeeder::class);
+    }
+
+    public function test_public_home_shows_informative_dashboard_only_without_login(): void
+    {
+        $response = $this->get('/');
+
+        $response->assertOk();
+        $response->assertSee('Realisasi Sambungan Rumah (SR)');
+        $response->assertSee('Estimasi Pekerjaan Selesai');
+        $response->assertSee('Masuk Petugas (PIN 4 Digit)');
+    }
+
+    public function test_guest_cannot_access_petugas_portal_or_admin_panel(): void
+    {
+        $this->get('/petugas/absensi/buat')->assertRedirect('/petugas/login');
+        $this->get('/petugas/daftar')->assertRedirect('/petugas/login');
+        $this->get('/petugas/rekap')->assertRedirect('/petugas/login');
+        $this->get('/admin')->assertRedirect('/admin/login');
+        $this->get('/admin/rekap-hok')->assertRedirect('/admin/login');
+    }
+
+    public function test_petugas_can_login_with_4_digit_pin_and_auto_logout_when_admin_changes_pin(): void
+    {
+        // Login PIN benar (2026)
+        $response = $this->post('/petugas/login', ['pin' => '2026']);
+        $response->assertRedirect('/petugas/absensi/buat');
+
+        // Akses portal berhasil
+        $this->get('/petugas/absensi/buat')->assertOk();
+        $this->get('/petugas/daftar')->assertOk();
+        $this->get('/petugas/rekap')->assertOk();
+
+        // Admin mengganti PIN -> pin_version naik -> sesi lama wajib ter-logout otomatis
+        $setting = ProjectSetting::current();
+        $setting->rotatePin('7788');
+
+        $this->get('/petugas/daftar')
+            ->assertRedirect('/petugas/login')
+            ->assertSessionHas('warning');
+
+        // Login ulang dengan PIN baru berhasil dan kembali ke halaman tujuan sebelumnya (/petugas/daftar)
+        $this->post('/petugas/login', ['pin' => '7788'])
+            ->assertRedirect('/petugas/daftar');
+        $this->get('/petugas/daftar')->assertOk();
+    }
+
+    public function test_pin_login_is_rate_limited_after_5_failed_attempts(): void
+    {
+        for ($i = 0; $i < 5; $i++) {
+            $this->post('/petugas/login', ['pin' => '9999'])->assertSessionHasErrors('pin');
+        }
+
+        // Percobaan ke-6 diblokir bahkan jika memakai PIN yang benar
+        $this->post('/petugas/login', ['pin' => '2026'])
+            ->assertSessionHasErrors('pin');
+    }
+
+    public function test_admin_can_login_and_change_petugas_pin(): void
+    {
+        $admin = User::query()->where('email', 'admin@pamsimas.local')->firstOrFail();
+
+        $this->post('/admin/login', [
+            'email' => $admin->email,
+            'password' => 'AdminHamp2026!',
+        ])->assertRedirect('/admin');
+
+        $this->get('/admin')->assertOk();
+
+        $this->post('/admin/pengaturan/pin', ['petugas_pin' => '4321'])
+            ->assertRedirect('/admin/pengaturan');
+
+        $this->assertTrue(ProjectSetting::current()->verifyPin('4321'));
+        $this->assertSame(2, ProjectSetting::current()->pin_version);
+    }
+}
