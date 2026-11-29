@@ -118,18 +118,23 @@ class ProjectMetricsService
         $srDoneAll = ($sisaTahapSr === 0 && $totalPenerima > 0);
         $pipaDoneAll = (! $targetPipa || $targetPipa <= 0 || $sisaPipaMeter <= 0);
 
+        $sisaHariKalenderTarget = $setting->target_selesai
+            ? (int) now()->copy()->startOfDay()->diffInDays($setting->target_selesai->copy()->startOfDay(), false)
+            : null;
+
         if ($srDoneAll && $pipaDoneAll) {
             $estimasiSisaHari = 0;
             $maxSelesai = $penerimaList->max('tanggal_selesai');
-            $proyeksiTanggalSelesai = $maxSelesai ? Carbon::parse($maxSelesai) : now();
+            $proyeksiTanggalSelesai = $maxSelesai ? Carbon::parse($maxSelesai)->startOfDay() : now()->startOfDay();
             $statusJadwal = 'selesai';
             $statusJadwalLabel = 'Target Proyek Tercapai 100%';
         } elseif ($estimasiSisaHariSr !== null || $estimasiSisaHariPipa !== null) {
             $estimasiSisaHari = (int) (($estimasiSisaHariSr ?? 0) + ($estimasiSisaHariPipa ?? 0));
-            $proyeksiTanggalSelesai = now()->copy()->addDays($estimasiSisaHari);
+            $proyeksiTanggalSelesai = now()->copy()->startOfDay()->addDays($estimasiSisaHari);
 
             if ($setting->target_selesai) {
-                $selisihHari = $proyeksiTanggalSelesai->diffInDays($setting->target_selesai, false);
+                $targetDate = $setting->target_selesai->copy()->startOfDay();
+                $selisihHari = (int) $proyeksiTanggalSelesai->diffInDays($targetDate, false);
                 if ($selisihHari > 3) {
                     $statusJadwal = 'lebih_cepat';
                     $statusJadwalLabel = 'Lebih cepat dari target';
@@ -138,7 +143,7 @@ class ProjectMetricsService
                     $statusJadwalLabel = 'Sesuai jadwal target';
                 } else {
                     $statusJadwal = 'perlu_percepatan';
-                    $statusJadwalLabel = 'Perlu percepatan (' . abs((int) $selisihHari) . ' hari melewati target)';
+                    $statusJadwalLabel = 'Perlu percepatan (' . abs($selisihHari) . ' hari melewati target)';
                 }
             } else {
                 $statusJadwal = 'sesuai_jadwal';
@@ -176,6 +181,7 @@ class ProjectMetricsService
             'kecepatan_pipa_persen_per_hari' => $kecepatanPipaPersenPerHari,
             'estimasi_sisa_hari_pipa' => $estimasiSisaHariPipa,
             'estimasi_sisa_hari' => $estimasiSisaHari,
+            'sisa_hari_kalender_target' => $sisaHariKalenderTarget,
             'proyeksi_tanggal_selesai' => $proyeksiTanggalSelesai,
             'status_jadwal' => $statusJadwal,
             'status_jadwal_label' => $statusJadwalLabel,
@@ -259,8 +265,42 @@ class ProjectMetricsService
             ];
         })->values();
 
+        $dailyActivities = AbsensiKegiatan::query()
+            ->with([
+                'penerimaBantuan:id,no_urut_pdf,nama',
+                'petugas:id,nama',
+                'fotoKegiatan:id,absensi_kegiatan_id,tahap_pekerjaan',
+            ])
+            ->whereDate('tanggal', '>=', $start)
+            ->whereDate('tanggal', '<=', $end)
+            ->orderByDesc('tanggal')
+            ->orderByDesc('id')
+            ->get()
+            ->map(function (AbsensiKegiatan $k) {
+                $stages = $k->allTahap();
+                $penerimaLabel = $k->penerimaBantuan
+                    ? ($k->penerimaBantuan->no_urut_pdf ? '#' . $k->penerimaBantuan->no_urut_pdf . ' ' : '') . $k->penerimaBantuan->nama
+                    : ($k->lokasi_titik ?: 'Jalur Pipa');
+
+                return [
+                    'id' => $k->id,
+                    'tanggal' => $k->tanggal->toDateString(),
+                    'jenis' => $k->jenisLabel(),
+                    'is_sr' => $k->isSr(),
+                    'target' => $penerimaLabel,
+                    'lokasi' => $k->lokasi_titik ?: '-',
+                    'tahapan' => $stages,
+                    'panjang_pipa_meter' => $k->panjang_pipa_meter !== null ? (float) $k->panjang_pipa_meter : null,
+                    'petugas_count' => $k->petugas->count(),
+                    'petugas_names' => $k->petugas->pluck('nama')->values()->all(),
+                    'jumlah_foto' => $k->fotoKegiatan->count(),
+                    'catatan' => $k->detail_kegiatan,
+                ];
+            })->values();
+
         return [
             'rows' => $rows,
+            'daily_activities' => $dailyActivities,
             'grand_total_hok' => (int) $rows->sum('jumlah_hok'),
             'grand_total_upah' => (int) $rows->sum('estimasi_upah'),
             'grand_total_kegiatan' => (int) $rows->sum('jumlah_kegiatan'),

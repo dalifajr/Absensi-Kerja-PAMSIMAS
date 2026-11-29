@@ -103,9 +103,22 @@
                 <span class="muted">Mulai Proyek</span>
                 <strong>{{ $metrics['setting']->tanggal_mulai?->translatedFormat('d M Y') ?? '-' }}</strong>
             </div>
-            <div style="display:flex; justify-content:space-between; font-size:13px; margin-top:6px;">
+            <div style="display:flex; justify-content:space-between; align-items:baseline; gap:8px; font-size:13px; margin-top:6px;">
                 <span class="muted">Target Selesai</span>
-                <strong>{{ $metrics['setting']->target_selesai?->translatedFormat('d M Y') ?? '-' }}</strong>
+                <span style="text-align:right;">
+                    <strong>{{ $metrics['setting']->target_selesai?->translatedFormat('d M Y') ?? '-' }}</strong>
+                    @if($metrics['sisa_hari_kalender_target'] !== null)
+                        <span class="muted" style="font-size:12px;">
+                            @if($metrics['sisa_hari_kalender_target'] > 0)
+                                (sisa {{ $metrics['sisa_hari_kalender_target'] }} hari)
+                            @elseif($metrics['sisa_hari_kalender_target'] === 0)
+                                (hari ini)
+                            @else
+                                (lewat {{ abs($metrics['sisa_hari_kalender_target']) }} hari)
+                            @endif
+                        </span>
+                    @endif
+                </span>
             </div>
         </section>
 

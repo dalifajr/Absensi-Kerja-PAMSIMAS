@@ -9,11 +9,13 @@ use App\Models\FotoKegiatan;
 use App\Models\PenerimaBantuan;
 use App\Models\ProjectSetting;
 use App\Services\ProjectMetricsService;
+use Carbon\Carbon;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 
 class ProjectSettingController extends Controller
@@ -38,25 +40,38 @@ class ProjectSettingController extends Controller
             'target_sr' => ['nullable', 'integer', 'min:1', 'max:100000'],
             'target_pipa_meter' => ['nullable', 'numeric', 'min:0', 'max:1000000'],
             'tanggal_mulai' => ['nullable', 'date'],
-            'target_selesai' => ['nullable', 'date', 'after_or_equal:tanggal_mulai'],
+            'target_selesai' => [
+                'nullable',
+                'date',
+                Rule::when($request->filled('tanggal_mulai'), ['after_or_equal:tanggal_mulai']),
+            ],
             'default_upah_hok' => ['required', 'integer', 'min:0', 'max:100000000'],
             'update_historical_default_hok' => ['nullable', 'boolean'],
             'historical_start_date' => ['nullable', 'date'],
         ], [
             'nama_proyek.required' => 'Nama proyek wajib diisi.',
             'default_upah_hok.required' => 'Tarif HOK default wajib diisi.',
+            'tanggal_mulai.date' => 'Format tanggal mulai proyek tidak valid.',
+            'target_selesai.date' => 'Format target selesai proyek tidak valid.',
             'target_selesai.after_or_equal' => 'Target selesai harus sama atau setelah tanggal mulai.',
         ]);
+
+        $tanggalMulai = $request->filled('tanggal_mulai')
+            ? Carbon::parse($validated['tanggal_mulai'])->toDateString()
+            : null;
+        $targetSelesai = $request->filled('target_selesai')
+            ? Carbon::parse($validated['target_selesai'])->toDateString()
+            : null;
 
         $setting = ProjectSetting::current();
         $setting->update([
             'nama_proyek' => trim($validated['nama_proyek']),
             'desa_default' => trim($validated['desa_default']),
             'kecamatan_default' => trim($validated['kecamatan_default']),
-            'target_sr' => $validated['target_sr'] ?? null,
-            'target_pipa_meter' => $validated['target_pipa_meter'] ?? null,
-            'tanggal_mulai' => $validated['tanggal_mulai'] ?? null,
-            'target_selesai' => $validated['target_selesai'] ?? null,
+            'target_sr' => $request->filled('target_sr') ? (int) $validated['target_sr'] : null,
+            'target_pipa_meter' => $request->filled('target_pipa_meter') ? (float) $validated['target_pipa_meter'] : null,
+            'tanggal_mulai' => $tanggalMulai,
+            'target_selesai' => $targetSelesai,
             'default_upah_hok' => (int) $validated['default_upah_hok'],
         ]);
 

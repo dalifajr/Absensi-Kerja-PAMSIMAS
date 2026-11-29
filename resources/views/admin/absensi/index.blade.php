@@ -4,9 +4,16 @@
 
 @section('content')
 <div class="stack">
-    <div>
-        <h1 class="page-title">Moderasi Log Absensi &amp; Foto</h1>
-        <p class="page-subtitle">Hapus laporan yang salah input atau hapus foto yang tidak sesuai.</p>
+    <div style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:10px;">
+        <div>
+            <h1 class="page-title">Moderasi Log Absensi &amp; Foto</h1>
+            <p class="page-subtitle">Ekspor arsip pekerjaan &amp; foto terkelompok per penerima (ZIP), atau hapus laporan/foto yang tidak sesuai.</p>
+        </div>
+        <div style="display:flex; gap:6px; flex-wrap:wrap;">
+            <a href="{{ route('admin.ekspor-pekerjaan', ['scope' => 'semua']) }}" class="btn btn-primary btn-sm">Ekspor ZIP (Semua)</a>
+            <a href="{{ route('admin.ekspor-pekerjaan', ['scope' => 'sr']) }}" class="btn btn-tonal btn-sm">ZIP Khusus SR</a>
+            <a href="{{ route('admin.ekspor-pekerjaan', ['scope' => 'pipa']) }}" class="btn btn-outlined btn-sm">ZIP Khusus Pipa</a>
+        </div>
     </div>
 
     <div class="chip-row">

@@ -13,8 +13,7 @@
             </p>
         </div>
         <div class="no-print" style="display:flex; gap:8px; flex-wrap:wrap;">
-            <a href="{{ route('admin.rekap-hok.export', ['start_date' => $rekap['start_date'], 'end_date' => $rekap['end_date']]) }}" class="btn btn-tonal btn-sm">Export CSV</a>
-            <button type="button" onclick="window.print()" class="btn btn-outlined btn-sm">Cetak / PDF</button>
+            <a href="{{ route('admin.rekap-hok.pdf', ['start_date' => $rekap['start_date'], 'end_date' => $rekap['end_date']]) }}" class="btn btn-primary btn-sm">Download PDF</a>
         </div>
     </div>
 
@@ -114,31 +113,76 @@
             </table>
         </section>
 
-        {{-- Rincian Harian per Petugas (Opsional Expand) --}}
-        <details class="card no-print" style="padding:14px;">
-            <summary style="cursor:pointer; font-weight:700; font-size:14px;">Lihat Rincian Upah &amp; Kegiatan per Tanggal</summary>
-            <div class="stack" style="margin-top:12px;">
-                @foreach($rekap['rows'] as $row)
-                    @if($row['rincian_harian']->isNotEmpty())
-                        <div class="card-tonal" style="padding:10px 12px; font-size:13px;">
-                            <div style="display:flex; justify-content:space-between; font-weight:700;">
-                                <span>{{ $row['petugas']->nama }} ({{ $row['jumlah_hok'] }} HOK)</span>
-                                <span style="color:var(--primary);">Rp {{ number_format($row['estimasi_upah'], 0, ',', '.') }}</span>
-                            </div>
-                            <div class="muted" style="font-size:12px; margin-top:4px;">
-                                @foreach($row['rincian_harian'] as $hari)
-                                    <div style="margin-top:3px;">
-                                        <strong>{{ \Carbon\Carbon::parse($hari['tanggal'])->translatedFormat('d M Y') }}</strong>
-                                        (Rp {{ number_format($hari['upah'], 0, ',', '.') }}):
-                                        {{ collect($hari['kegiatan'])->map(fn($k) => $k['jenis'] . ($k['penerima'] ? ' - ' . $k['penerima'] : ''))->implode('; ') }}
-                                    </div>
-                                @endforeach
-                            </div>
-                        </div>
-                    @endif
-                @endforeach
+        {{-- Tabel Rincian Kegiatan per Tanggal (Kronologis, Tanpa Duplikasi) --}}
+        <section class="stack" style="gap:8px;">
+            <div style="display:flex; justify-content:space-between; align-items:baseline; gap:8px; flex-wrap:wrap;">
+                <h2 class="section-title" style="margin:0;">Rincian Kegiatan per Tanggal</h2>
+                <span class="muted" style="font-size:12px;">{{ $rekap['daily_activities']->count() }} kegiatan pada periode ini</span>
             </div>
-        </details>
+
+            @if($rekap['daily_activities']->isEmpty())
+                <div class="empty-state">Belum ada kegiatan tercatat pada rentang tanggal ini.</div>
+            @else
+                <div class="table-scroll-container">
+                    <div class="table-scroll-hint no-print">&larr; Geser tabel ke kiri / kanan untuk melihat seluruh kolom &rarr;</div>
+                    <table class="data-table">
+                        <thead>
+                            <tr>
+                                <th class="sticky-col">Tanggal</th>
+                                <th>Jenis</th>
+                                <th>Penerima / Segmen &amp; Lokasi</th>
+                                <th>Tahapan Pekerjaan</th>
+                                <th>Petugas Hadir</th>
+                                <th style="text-align:center;">Foto</th>
+                                <th>Catatan / Meter Pipa</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach($rekap['daily_activities'] as $act)
+                                <tr>
+                                    <td class="sticky-col" style="white-space:nowrap;">
+                                        <strong>{{ \Carbon\Carbon::parse($act['tanggal'])->translatedFormat('d M Y') }}</strong>
+                                    </td>
+                                    <td>
+                                        <span class="badge {{ $act['is_sr'] ? 'badge-primary' : 'badge-neutral' }}">{{ $act['jenis'] }}</span>
+                                    </td>
+                                    <td class="wrap-cell">
+                                        <strong>{{ $act['target'] }}</strong>
+                                        @if($act['is_sr'] && $act['lokasi'] !== '-')
+                                            <div class="muted" style="font-size:11px;">{{ $act['lokasi'] }}</div>
+                                        @endif
+                                    </td>
+                                    <td class="wrap-cell">
+                                        @if(! empty($act['tahapan']))
+                                            <div style="display:flex; flex-wrap:wrap; gap:4px;">
+                                                @foreach($act['tahapan'] as $tahap)
+                                                    <span class="badge badge-selesai">{{ $tahap }}</span>
+                                                @endforeach
+                                            </div>
+                                        @else
+                                            <span class="muted">-</span>
+                                        @endif
+                                    </td>
+                                    <td class="wrap-cell" style="font-size:12px;">
+                                        <strong>{{ $act['petugas_count'] }} orang</strong>
+                                        @if(! empty($act['petugas_names']))
+                                            <div class="muted">{{ implode(', ', $act['petugas_names']) }}</div>
+                                        @endif
+                                    </td>
+                                    <td style="text-align:center;">{{ $act['jumlah_foto'] }}</td>
+                                    <td class="wrap-cell" style="font-size:12px;">
+                                        @if($act['panjang_pipa_meter'] !== null)
+                                            <div><strong>{{ number_format($act['panjang_pipa_meter'], 1, ',', '.') }} m</strong></div>
+                                        @endif
+                                        {{ $act['catatan'] ?: '-' }}
+                                    </td>
+                                </tr>
+                            @endforeach
+                        </tbody>
+                    </table>
+                </div>
+            @endif
+        </section>
     @endif
 
     <p class="muted" style="font-size:12px;">

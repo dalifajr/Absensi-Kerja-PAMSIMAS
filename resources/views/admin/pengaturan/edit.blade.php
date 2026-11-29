@@ -63,21 +63,27 @@
                 </div>
                 <div class="form-group">
                     <label class="form-label" for="target_pipa_meter">Target Panjang Pipa (Meter, Opsional)</label>
-                    <input id="target_pipa_meter" type="number" name="target_pipa_meter" inputmode="decimal" step="0.1" min="0" class="form-control" value="{{ old('target_pipa_meter', $setting->target_pipa_meter) }}">
+                    <input id="target_pipa_meter" type="number" name="target_pipa_meter" inputmode="decimal" step="any" min="0" class="form-control" value="{{ old('target_pipa_meter', $setting->target_pipa_meter) }}">
                 </div>
                 <div class="form-group">
                     <label class="form-label" for="tanggal_mulai">Tanggal Mulai Proyek</label>
                     <input id="tanggal_mulai" type="date" name="tanggal_mulai" class="form-control" value="{{ old('tanggal_mulai', $setting->tanggal_mulai?->toDateString()) }}">
+                    @error('tanggal_mulai')
+                        <div style="color:var(--error); font-size:12px; margin-top:4px;">{{ $message }}</div>
+                    @enderror
                 </div>
                 <div class="form-group">
                     <label class="form-label" for="target_selesai">Target Selesai Proyek</label>
                     <input id="target_selesai" type="date" name="target_selesai" class="form-control" value="{{ old('target_selesai', $setting->target_selesai?->toDateString()) }}">
+                    @error('target_selesai')
+                        <div style="color:var(--error); font-size:12px; margin-top:4px;">{{ $message }}</div>
+                    @enderror
                 </div>
             </div>
 
             <div class="form-group">
                 <label class="form-label" for="default_upah_hok">Tarif Upah HOK Default (Rp / Hari)</label>
-                <input id="default_upah_hok" type="number" name="default_upah_hok" inputmode="numeric" min="0" step="1000" class="form-control" value="{{ old('default_upah_hok', $setting->default_upah_hok) }}" required>
+                <input id="default_upah_hok" type="number" name="default_upah_hok" inputmode="numeric" min="0" step="1" class="form-control" value="{{ old('default_upah_hok', $setting->default_upah_hok) }}" required>
                 <div class="form-help">Digunakan bagi seluruh petugas yang tidak memiliki tarif HOK khusus.</div>
             </div>
 

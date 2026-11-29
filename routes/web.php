@@ -3,6 +3,7 @@
 use App\Http\Controllers\Admin\AbsensiModerationController;
 use App\Http\Controllers\Admin\AdminAuthController;
 use App\Http\Controllers\Admin\AdminDashboardController;
+use App\Http\Controllers\Admin\ExportPekerjaanController;
 use App\Http\Controllers\Admin\PenerimaBantuanController;
 use App\Http\Controllers\Admin\PetugasController;
 use App\Http\Controllers\Admin\ProjectSettingController;
@@ -51,8 +52,9 @@ Route::prefix('petugas')->name('petugas.')->group(function () {
         Route::get('/daftar', [PekerjaanPenerimaController::class, 'index'])->name('daftar');
         Route::get('/penerima/{penerima}', [PekerjaanPenerimaController::class, 'showPenerima'])->name('penerima.show');
 
-        // Rekap Absensi (HOK Petugas)
+        // Rekap Absensi (HOK Petugas) + PDF
         Route::get('/rekap', [RekapPetugasController::class, 'index'])->name('rekap');
+        Route::get('/rekap/pdf', [RekapPetugasController::class, 'exportPdf'])->name('rekap.pdf');
     });
 });
 
@@ -90,9 +92,12 @@ Route::prefix('admin')->name('admin.')->group(function () {
         Route::post('/pengaturan/password', [ProjectSettingController::class, 'updateAdminPassword'])->name('pengaturan.password');
         Route::post('/pengaturan/reset-pekerjaan', [ProjectSettingController::class, 'resetAllPekerjaan'])->name('pengaturan.reset-pekerjaan');
 
-        // Rekap HOK & Estimasi Pembayaran Upah
+        // Rekap HOK & Estimasi Pembayaran Upah (PDF)
         Route::get('/rekap-hok', [RekapHokController::class, 'index'])->name('rekap-hok.index');
-        Route::get('/rekap-hok/export', [RekapHokController::class, 'exportCsv'])->name('rekap-hok.export');
+        Route::get('/rekap-hok/pdf', [RekapHokController::class, 'exportPdf'])->name('rekap-hok.pdf');
+
+        // Ekspor Seluruh Pekerjaan & Foto Terkelompok per Penerima (ZIP)
+        Route::get('/ekspor-pekerjaan', [ExportPekerjaanController::class, 'downloadZip'])->name('ekspor-pekerjaan');
 
         // Moderasi Log Absensi & Foto
         Route::get('/absensi', [AbsensiModerationController::class, 'index'])->name('absensi.index');

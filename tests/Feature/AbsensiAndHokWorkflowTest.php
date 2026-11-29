@@ -272,10 +272,37 @@ class AbsensiAndHokWorkflowTest extends TestCase
         $this->assertNotNull($dashMetrics['estimasi_sisa_hari_sr']);
         $this->assertNotNull($dashMetrics['estimasi_sisa_hari_pipa']);
 
-        // Pastikan Rekap Petugas & Rekap HOK Admin menampilkan tabel geser horizontal (.table-scroll-container)
-        $this->get('/petugas/rekap')->assertOk()->assertSee('table-scroll-container')->assertSee('sticky-col');
-        $this->get('/admin/rekap-hok?start_date=2026-11-01&end_date=2026-11-30')->assertOk()->assertSee('table-scroll-container')->assertSee('sticky-col');
-        $this->get('/admin/rekap-hok/export?start_date=2026-11-01&end_date=2026-11-30')->assertOk();
+        // Pastikan Rekap Petugas & Rekap HOK Admin menampilkan tabel geser horizontal, rincian kegiatan kronologis, dan tombol Download PDF (tanpa Export CSV)
+        $this->get('/petugas/rekap?start_date=2026-11-01&end_date=2026-11-30')
+            ->assertOk()
+            ->assertSee('table-scroll-container')
+            ->assertSee('sticky-col')
+            ->assertSee('Rincian Kegiatan per Tanggal')
+            ->assertSee('Download PDF')
+            ->assertSee('Titik nol')
+            ->assertSee('Penimbunan pipa');
+
+        $this->get('/admin/rekap-hok?start_date=2026-11-01&end_date=2026-11-30')
+            ->assertOk()
+            ->assertSee('table-scroll-container')
+            ->assertSee('sticky-col')
+            ->assertSee('Rincian Kegiatan per Tanggal')
+            ->assertSee('Download PDF')
+            ->assertDontSee('Export CSV')
+            ->assertSee('Titik nol')
+            ->assertSee('Penimbunan pipa');
+
+        // Output Rekap Absensi Admin & Petugas berupa file PDF valid (%PDF-)
+        $adminPdf = $this->get('/admin/rekap-hok/pdf?start_date=2026-11-01&end_date=2026-11-30');
+        $adminPdf->assertOk();
+        $this->assertStringContainsString('application/pdf', (string) $adminPdf->headers->get('content-type'));
+        $this->assertStringStartsWith('%PDF-', (string) $adminPdf->getContent());
+
+        $petugasPdf = $this->get('/petugas/rekap/pdf?start_date=2026-11-01&end_date=2026-11-30');
+        $petugasPdf->assertOk();
+        $this->assertStringContainsString('application/pdf', (string) $petugasPdf->headers->get('content-type'));
+        $this->assertStringStartsWith('%PDF-', (string) $petugasPdf->getContent());
+
         $this->get('/admin/penerima/export')->assertOk();
     }
 
@@ -350,5 +377,89 @@ class AbsensiAndHokWorkflowTest extends TestCase
         $this->assertSame(86, PenerimaBantuan::query()->count());
         $this->assertSame('belum', $penerima->fresh()->status);
         $this->assertNull($penerima->fresh()->tanggal_selesai);
+    }
+
+    public function test_admin_can_export_all_work_and_photos_grouped_by_beneficiary_as_zip(): void
+    {
+        Storage::fake('local');
+
+        // Tamu tidak boleh mengakses endpoint ekspor ZIP Admin
+        $this->get('/admin/ekspor-pekerjaan')->assertRedirect('/admin/login');
+
+        $admin = User::query()->firstOrFail();
+        $this->actingAs($admin);
+
+        $petugas = Petugas::query()->aktif()->firstOrFail();
+        $penerima = PenerimaBantuan::query()->orderBy('no_urut_pdf')->firstOrFail();
+
+        // 1. Input pekerjaan SR (2 foto pada 2 tahap)
+        $this->postJson('/petugas/absensi', [
+            'idempotency_key' => (string) Str::uuid(),
+            'tanggal' => '2026-11-18',
+            'petugas_ids' => [$petugas->id],
+            'jenis_pekerjaan' => 'sr',
+            'penerima_bantuan_id' => $penerima->id,
+            'lokasi_titik' => 'Dusun I RT 02',
+            'detail_kegiatan' => 'Titik nol dan pasang klem.',
+            'photos' => [
+                UploadedFile::fake()->image('sr_nol.jpg', 640, 480),
+                UploadedFile::fake()->image('sr_klem.jpg', 640, 480),
+            ],
+            'photo_stages' => [
+                'Titik nol',
+                'Pemasangan klem seadel',
+            ],
+        ])->assertOk();
+
+        // 2. Input pekerjaan Jalur Pipa (1 foto)
+        $this->postJson('/petugas/absensi', [
+            'idempotency_key' => (string) Str::uuid(),
+            'tanggal' => '2026-11-19',
+            'petugas_ids' => [$petugas->id],
+            'jenis_pekerjaan' => 'pipa',
+            'lokasi_titik' => 'Jl. Poros Dusun II',
+            'panjang_pipa_meter' => 120.5,
+            'detail_kegiatan' => 'Penggalian dan penanaman pipa utama.',
+            'photos' => [
+                UploadedFile::fake()->image('pipa_galian.jpg', 640, 480),
+            ],
+            'photo_stages' => [
+                'Foto sebelum di gali',
+            ],
+        ])->assertOk();
+
+        // 3. Unduh ZIP lengkap
+        $response = $this->get('/admin/ekspor-pekerjaan?scope=semua');
+        $response->assertOk();
+        $this->assertStringContainsString('application/zip', (string) $response->headers->get('content-type'));
+
+        $zipFile = $response->baseResponse->getFile()->getPathname();
+        $this->assertFileExists($zipFile);
+
+        $zip = new \ZipArchive();
+        $this->assertTrue($zip->open($zipFile) === true);
+
+        $entries = [];
+        for ($i = 0; $i < $zip->numFiles; $i++) {
+            $entries[] = $zip->getNameIndex($i);
+        }
+        $zip->close();
+
+        $this->assertContains('00_RINGKASAN_PROYEK.txt', $entries);
+        $this->assertContains('01_REKAP_PENERIMA_SR.csv', $entries);
+        $this->assertContains('02_LOG_SEMUA_PEKERJAAN.csv', $entries);
+
+        // Pastikan foto SR masuk ke folder penerima masing-masing dengan nama tahap + ringkasan.txt
+        $srEntries = array_values(array_filter($entries, fn (string $e) => str_starts_with($e, 'Pemasangan_SR/')));
+        $this->assertNotEmpty(array_filter($srEntries, fn (string $e) => str_ends_with($e, '/ringkasan.txt')));
+        $this->assertNotEmpty(array_filter($srEntries, fn (string $e) => str_contains($e, '01_Titik_nol_2026-11-18_01.jpg')));
+        $this->assertNotEmpty(array_filter($srEntries, fn (string $e) => str_contains($e, '02_Pemasangan_klem_seadel_2026-11-18_02.jpg')));
+
+        // Pastikan foto Pipa masuk ke folder Pemasangan_Jalur_Pipa/{tgl}_{lokasi}_#{id}/
+        $pipaEntries = array_values(array_filter($entries, fn (string $e) => str_starts_with($e, 'Pemasangan_Jalur_Pipa/')));
+        $this->assertNotEmpty(array_filter($pipaEntries, fn (string $e) => str_ends_with($e, '/ringkasan.txt')));
+        $this->assertNotEmpty(array_filter($pipaEntries, fn (string $e) => str_contains($e, '01_Foto_sebelum_di_gali_01.jpg')));
+
+        @unlink($zipFile);
     }
 }

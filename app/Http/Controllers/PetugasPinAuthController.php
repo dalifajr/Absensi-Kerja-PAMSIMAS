@@ -23,7 +23,7 @@ class PetugasPinAuthController extends Controller
             || ($request->session()->get('petugas_pin_authenticated')
                 && (int) $request->session()->get('petugas_pin_version') === (int) $setting->pin_version)
         ) {
-            return redirect()->route('petugas.absensi.create');
+            return redirect()->route('home');
         }
 
         $throttleKey = $this->throttleKey($request);
@@ -82,7 +82,7 @@ class PetugasPinAuthController extends Controller
         }
 
         return redirect()
-            ->route('petugas.absensi.create')
+            ->route('home')
             ->with('success', 'Berhasil masuk ke Portal Petugas.');
     }
 

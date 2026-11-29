@@ -1,11 +1,4 @@
-#step3Section > div:nth-of-type(2)
-
-elemen tahap berikutnya ini harus dibuat hanya sebagai informasi saja, karena jika dibuat input dropdown akan membuat bingung petugas, karena menu dropdown detail pekerjaan sudah tersedia dibawahnya. sebagai gantinya, berikan informasi dokumen mana saja yang sudah tersedia dengan dicentang.
-
-kemudian, tahap serah terima hasrunya tidak bisa dipilih karena belum mengupload dokumentasi tahap 1-5.
-
-
-
+perbaiki modul ekspor csv dan cetak pdf. karena modul tersebut hanya mengeprint hasil screenshoot laman saja. bukan membuat dokumen rapih.
 
 BACA!!! CATATAN UNTUK KAMU:
 - selalu memberikan /plan ke saya untuk saya review terlebih dahulu.

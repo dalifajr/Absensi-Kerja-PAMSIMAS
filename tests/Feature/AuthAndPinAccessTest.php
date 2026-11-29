@@ -26,7 +26,14 @@ class AuthAndPinAccessTest extends TestCase
         $response->assertDontSee('Dashboard Monitoring Proyek');
         $response->assertSee('Realisasi Sambungan Rumah (SR)');
         $response->assertSee('Estimasi Pekerjaan Selesai');
-        $response->assertSee('Masuk PIN');
+        $response->assertSee('Masuk');
+        $response->assertDontSee('Masuk PIN');
+        $response->assertDontSee('/admin/login', false);
+
+        // Halaman login PIN tetap menyediakan tombol Login Admin di dalamnya
+        $this->get('/petugas/login')
+            ->assertOk()
+            ->assertSee('Login Admin');
     }
 
     public function test_guest_cannot_access_petugas_portal_or_admin_panel(): void
@@ -40,9 +47,12 @@ class AuthAndPinAccessTest extends TestCase
 
     public function test_petugas_can_login_with_4_digit_pin_and_auto_logout_when_admin_changes_pin(): void
     {
-        // Login PIN benar (2026)
+        // Login PIN benar (2026) -> langsung diarahkan ke Dashboard (Beranda)
         $response = $this->post('/petugas/login', ['pin' => '2026']);
-        $response->assertRedirect('/petugas/absensi/buat');
+        $response->assertRedirect('/');
+
+        // Mengakses /petugas/login saat sudah terautentikasi juga diarahkan ke Dashboard
+        $this->get('/petugas/login')->assertRedirect('/');
 
         // Akses portal berhasil
         $this->get('/petugas/absensi/buat')->assertOk();
@@ -104,5 +114,63 @@ class AuthAndPinAccessTest extends TestCase
             'email' => $admin->email,
             'password' => 'PasswordBaru2026!',
         ])->assertRedirect('/admin');
+    }
+
+    public function test_admin_can_update_target_selesai_with_or_without_tanggal_mulai(): void
+    {
+        $admin = User::query()->firstOrFail();
+        $this->actingAs($admin);
+
+        $setting = ProjectSetting::current();
+
+        // 1. Ubah Target Selesai ketika Tanggal Mulai kosong -> harus tersimpan tanpa error validasi
+        $this->put('/admin/pengaturan', [
+            'nama_proyek' => $setting->nama_proyek,
+            'desa_default' => $setting->desa_default,
+            'kecamatan_default' => $setting->kecamatan_default,
+            'target_sr' => 86,
+            'target_pipa_meter' => 1250.75,
+            'tanggal_mulai' => '',
+            'target_selesai' => '2026-12-31',
+            'default_upah_hok' => 105500,
+        ])->assertRedirect('/admin/pengaturan')->assertSessionHasNoErrors();
+
+        $fresh = ProjectSetting::current();
+        $this->assertNull($fresh->tanggal_mulai);
+        $this->assertSame('2026-12-31', $fresh->target_selesai?->toDateString());
+        $this->assertSame(105500, $fresh->default_upah_hok);
+
+        // Pastikan tampilan Dashboard langsung merefleksikan Target Selesai baru
+        $this->get('/')
+            ->assertOk()
+            ->assertSee($fresh->target_selesai->translatedFormat('d M Y'));
+
+        // 2. Ubah Target Selesai dengan Tanggal Mulai terisi -> tersimpan akurat
+        $this->put('/admin/pengaturan', [
+            'nama_proyek' => $setting->nama_proyek,
+            'desa_default' => $setting->desa_default,
+            'kecamatan_default' => $setting->kecamatan_default,
+            'tanggal_mulai' => '2026-11-01',
+            'target_selesai' => '2027-01-15',
+            'default_upah_hok' => 100000,
+        ])->assertRedirect('/admin/pengaturan')->assertSessionHasNoErrors();
+
+        $fresh2 = ProjectSetting::current();
+        $this->assertSame('2026-11-01', $fresh2->tanggal_mulai?->toDateString());
+        $this->assertSame('2027-01-15', $fresh2->target_selesai?->toDateString());
+
+        $this->get('/')
+            ->assertOk()
+            ->assertSee($fresh2->target_selesai->translatedFormat('d M Y'));
+
+        // 3. Target Selesai lebih awal dari Tanggal Mulai -> tetap ditolak validasi
+        $this->put('/admin/pengaturan', [
+            'nama_proyek' => $setting->nama_proyek,
+            'desa_default' => $setting->desa_default,
+            'kecamatan_default' => $setting->kecamatan_default,
+            'tanggal_mulai' => '2026-11-10',
+            'target_selesai' => '2026-11-01',
+            'default_upah_hok' => 100000,
+        ])->assertSessionHasErrors('target_selesai');
     }
 }

@@ -5,9 +5,10 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\ProjectSetting;
 use App\Services\ProjectMetricsService;
+use App\Services\RekapPdfService;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
 use Illuminate\View\View;
-use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class RekapHokController extends Controller
 {
@@ -22,54 +23,21 @@ class RekapHokController extends Controller
         ]);
     }
 
-    public function exportCsv(Request $request, ProjectMetricsService $metricsService): StreamedResponse
-    {
+    public function exportPdf(
+        Request $request,
+        ProjectMetricsService $metricsService,
+        RekapPdfService $pdfService
+    ): Response {
         [$startDate, $endDate] = $this->resolveDateRange($request);
+        $setting = ProjectSetting::current();
         $rekap = $metricsService->getHokRecap($startDate, $endDate);
-        $filename = "rekap-hok-{$rekap['start_date']}-sd-{$rekap['end_date']}.csv";
 
-        return response()->streamDownload(function () use ($rekap) {
-            $out = fopen('php://output', 'w');
-            // UTF-8 BOM agar Excel Indonesia membaca rapi
-            fwrite($out, "\xEF\xBB\xBF");
-            fputcsv($out, [
-                'No',
-                'Nama Petugas',
-                'Jabatan',
-                'Status',
-                'Tarif HOK Aktif (Rp)',
-                'Jumlah Hari Hadir (HOK)',
-                'Total Kegiatan',
-                'Estimasi Upah Dibayarkan (Rp)',
-            ]);
+        $pdfBinary = $pdfService->renderRekapPdf($setting, $rekap, true);
+        $filename = "rekap-absensi-hok-{$rekap['start_date']}-sd-{$rekap['end_date']}.pdf";
 
-            foreach ($rekap['rows'] as $i => $row) {
-                fputcsv($out, [
-                    $i + 1,
-                    $row['petugas']->nama,
-                    $row['petugas']->jabatan ?? '-',
-                    $row['petugas']->is_active ? 'Aktif' : 'Nonaktif',
-                    $row['tarif_aktif'],
-                    $row['jumlah_hok'],
-                    $row['jumlah_kegiatan'],
-                    $row['estimasi_upah'],
-                ]);
-            }
-
-            fputcsv($out, [
-                '',
-                'TOTAL KESELURUHAN',
-                '',
-                '',
-                '',
-                $rekap['grand_total_hok'],
-                $rekap['grand_total_kegiatan'],
-                $rekap['grand_total_upah'],
-            ]);
-
-            fclose($out);
-        }, $filename, [
-            'Content-Type' => 'text/csv; charset=UTF-8',
+        return response($pdfBinary, 200, [
+            'Content-Type' => 'application/pdf',
+            'Content-Disposition' => "attachment; filename=\"{$filename}\"",
         ]);
     }
 

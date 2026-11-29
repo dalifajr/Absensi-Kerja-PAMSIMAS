@@ -37,7 +37,7 @@ class ProjectSetting extends Model
 
     public static function current(): self
     {
-        $setting = static::query()->first();
+        $setting = static::query()->orderBy('id')->first();
 
         if ($setting) {
             return $setting;
