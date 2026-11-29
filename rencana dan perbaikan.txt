@@ -1,4 +1,10 @@
+lakukan perubahan, kadang, satu hari pekerja dapat langsung menyelesaikan pekerjaan SR, namun pada sistem petugas harus menyimpan satu satu perpekerjaan untuk dapat menyimpan satu pekerjaan, padahal optimalnya satu kali sumbit petugas absen bisa melakukan upload lebih dari satu foto dengan detail pekerjaan yang berbeda beda.
 
+untuk penghitungan estimasi, kamu bisa mempelajarinya dari berapa cepat bergerak nya persentase pekerjaan per penerima manfaat dan pekerjaan pemasangan jalur pipa.
+
+kemudian, tampilkan rekap dalam bentuk tabel yang bisa digeser kiri kanan jika lebar tabel melebihi layar smarphone.
+
+status pekerjaan saat ini, otomatis masih berlanjut jika belum mencapai tahap terakhir serah terima, jadi mungkin bisa di hilangkan opsi tersebut.
 
 
 BACA!!! CATATAN UNTUK KAMU:

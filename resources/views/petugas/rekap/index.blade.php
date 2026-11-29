@@ -39,39 +39,72 @@
     @if($rekap['rows']->isEmpty())
         <div class="empty-state">Belum ada data petugas.</div>
     @else
-        <div class="stack">
-            @foreach($rekap['rows'] as $row)
-                <details class="card" style="padding:14px;">
-                    <summary style="list-style:none; cursor:pointer; display:flex; justify-content:space-between; align-items:center; gap:10px;">
-                        <div>
-                            <div style="font-weight:700; font-size:15px;">{{ $row['petugas']->nama }}</div>
-                            <div class="muted" style="font-size:12px;">{{ $row['petugas']->jabatan ?: 'Petugas Lapangan' }}</div>
-                        </div>
-                        <div style="text-align:right;">
-                            <span class="badge badge-primary" style="font-size:13px;">{{ $row['jumlah_hok'] }} Hari Hadir</span>
-                            <div class="muted" style="font-size:11px; margin-top:2px;">{{ $row['jumlah_kegiatan'] }} kegiatan</div>
-                        </div>
-                    </summary>
+        {{-- Tabel Rekap Geser Kiri-Kanan di Smartphone --}}
+        <section class="table-scroll-container">
+            <div class="table-scroll-hint">&larr; Geser tabel ke kiri / kanan untuk melihat seluruh kolom &rarr;</div>
+            <table class="data-table">
+                <thead>
+                    <tr>
+                        <th>No</th>
+                        <th class="sticky-col">Nama Petugas</th>
+                        <th>Jabatan</th>
+                        <th style="text-align:center;">Hari Hadir (HOK)</th>
+                        <th style="text-align:center;">Total Kegiatan</th>
+                        <th>Daftar Tanggal Hadir</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach($rekap['rows'] as $i => $row)
+                        <tr>
+                            <td>{{ $i + 1 }}</td>
+                            <td class="sticky-col"><strong>{{ $row['petugas']->nama }}</strong></td>
+                            <td>{{ $row['petugas']->jabatan ?: '-' }}</td>
+                            <td style="text-align:center;"><span class="badge badge-primary">{{ $row['jumlah_hok'] }} Hari</span></td>
+                            <td style="text-align:center;">{{ $row['jumlah_kegiatan'] }}</td>
+                            <td class="wrap-cell" style="font-size:12px;">
+                                @if($row['rincian_harian']->isNotEmpty())
+                                    {{ $row['rincian_harian']->map(fn($h) => \Carbon\Carbon::parse($h['tanggal'])->translatedFormat('d M'))->implode(', ') }}
+                                @else
+                                    <span class="muted">Belum hadir</span>
+                                @endif
+                            </td>
+                        </tr>
+                    @endforeach
+                </tbody>
+                <tfoot>
+                    <tr style="background:var(--surface-container-low); font-weight:800;">
+                        <td></td>
+                        <td class="sticky-col">TOTAL TIM</td>
+                        <td></td>
+                        <td style="text-align:center;">{{ $rekap['grand_total_hok'] }} HOK</td>
+                        <td style="text-align:center;">{{ $rekap['grand_total_kegiatan'] }}</td>
+                        <td></td>
+                    </tr>
+                </tfoot>
+            </table>
+        </section>
 
+        {{-- Rincian Harian (Opsional Expand) --}}
+        <details class="card" style="padding:14px;">
+            <summary style="cursor:pointer; font-weight:700; font-size:14px;">Lihat Rincian Kegiatan per Tanggal</summary>
+            <div class="stack" style="margin-top:12px;">
+                @foreach($rekap['rows'] as $row)
                     @if($row['rincian_harian']->isNotEmpty())
-                        <div class="stack" style="margin-top:12px; padding-top:10px; border-top:1px solid var(--surface-container-high);">
-                            @foreach($row['rincian_harian'] as $hari)
-                                <div class="card-tonal" style="padding:10px 12px; font-size:13px;">
-                                    <strong>{{ \Carbon\Carbon::parse($hari['tanggal'])->translatedFormat('d M Y') }}</strong>
-                                    <div class="muted" style="font-size:12px; margin-top:3px;">
-                                        @foreach($hari['kegiatan'] as $k)
-                                            <div>&bull; {{ $k['jenis'] }}{{ $k['penerima'] ? ': ' . $k['penerima'] : '' }}</div>
-                                        @endforeach
+                        <div class="card-tonal" style="padding:10px 12px; font-size:13px;">
+                            <strong>{{ $row['petugas']->nama }} ({{ $row['jumlah_hok'] }} HOK)</strong>
+                            <div class="muted" style="font-size:12px; margin-top:4px;">
+                                @foreach($row['rincian_harian'] as $hari)
+                                    <div style="margin-top:3px;">
+                                        <strong>{{ \Carbon\Carbon::parse($hari['tanggal'])->translatedFormat('d M Y') }}:</strong>
+                                        {{ collect($hari['kegiatan'])->map(fn($k) => $k['jenis'] . ($k['penerima'] ? ' (' . $k['penerima'] . ')' : ''))->implode('; ') }}
                                     </div>
-                                </div>
-                            @endforeach
+                                @endforeach
+                            </div>
                         </div>
-                    @else
-                        <p class="muted" style="font-size:13px; margin:10px 0 0;">Belum ada kehadiran pada periode ini.</p>
                     @endif
-                </details>
-            @endforeach
-        </div>
+                @endforeach
+            </div>
+        </details>
     @endif
 </div>
 @endsection

@@ -96,7 +96,8 @@ class PenerimaBantuan extends Model
     }
 
     /**
-     * Daftar tahap SR unik yang sudah tercatat pada penerima manfaat ini.
+     * Daftar tahap SR unik yang sudah tercatat pada penerima manfaat ini
+     * (gabungan dari tahapan kegiatan & label tahap per-foto).
      * Banyak foto atau input berulang pada tahap sama tetap dihitung 1 tahap unik.
      *
      * @return array<int, string>
@@ -104,24 +105,34 @@ class PenerimaBantuan extends Model
     public function completedSrTahap(): array
     {
         $validStages = AbsensiKegiatan::TAHAP_SR;
+        $recorded = [];
 
-        if ($this->relationLoaded('absensiKegiatan')) {
-            $recorded = $this->absensiKegiatan
-                ->pluck('tahap_pekerjaan')
-                ->filter(fn ($t) => is_string($t) && in_array($t, $validStages, true))
-                ->unique()
-                ->values()
-                ->all();
-        } else {
-            $recorded = $this->absensiKegiatan()
-                ->whereNotNull('tahap_pekerjaan')
-                ->whereIn('tahap_pekerjaan', $validStages)
-                ->distinct()
-                ->pluck('tahap_pekerjaan')
-                ->all();
+        $activities = $this->relationLoaded('absensiKegiatan')
+            ? $this->absensiKegiatan
+            : $this->absensiKegiatan()->with('fotoKegiatan:id,absensi_kegiatan_id,tahap_pekerjaan')->get();
+
+        foreach ($activities as $k) {
+            if (is_string($k->tahap_pekerjaan) && in_array($k->tahap_pekerjaan, $validStages, true)) {
+                $recorded[] = $k->tahap_pekerjaan;
+            }
+            if (is_array($k->tahapan_pekerjaan)) {
+                foreach ($k->tahapan_pekerjaan as $t) {
+                    if (is_string($t) && in_array($t, $validStages, true)) {
+                        $recorded[] = $t;
+                    }
+                }
+            }
+            if ($k->relationLoaded('fotoKegiatan')) {
+                foreach ($k->fotoKegiatan as $foto) {
+                    if (is_string($foto->tahap_pekerjaan) && in_array($foto->tahap_pekerjaan, $validStages, true)) {
+                        $recorded[] = $foto->tahap_pekerjaan;
+                    }
+                }
+            }
         }
 
-        // Urutkan sesuai urutan baku TAHAP_SR
+        $recorded = array_unique($recorded);
+
         return array_values(array_filter(
             $validStages,
             fn (string $stage) => in_array($stage, $recorded, true)
@@ -145,5 +156,49 @@ class PenerimaBantuan extends Model
             'total' => $total,
             'percent' => $total > 0 ? (int) round(($count / $total) * 100) : 0,
         ];
+    }
+
+    /**
+     * Sinkronkan status penerima manfaat secara otomatis dari riwayat tahapan:
+     * - Belum ada kegiatan => 'belum'
+     * - Sudah mencapai tahap 'Serah Terima' => 'selesai'
+     * - Sudah ada kegiatan tapi belum 'Serah Terima' => 'progres'
+     */
+    public function syncStatusFromHistory(): void
+    {
+        $activities = $this->absensiKegiatan()
+            ->with('fotoKegiatan:id,absensi_kegiatan_id,tahap_pekerjaan')
+            ->orderByDesc('tanggal')
+            ->orderByDesc('id')
+            ->get();
+
+        if ($activities->isEmpty()) {
+            $this->update([
+                'status' => self::STATUS_BELUM,
+                'tanggal_selesai' => null,
+            ]);
+            return;
+        }
+
+        $serahTerimaDate = null;
+        foreach ($activities as $k) {
+            $stages = $k->allTahap();
+            if (in_array('Serah Terima', $stages, true)) {
+                $serahTerimaDate = $k->tanggal->toDateString();
+                break;
+            }
+        }
+
+        if ($serahTerimaDate !== null) {
+            $this->update([
+                'status' => self::STATUS_SELESAI,
+                'tanggal_selesai' => $serahTerimaDate,
+            ]);
+        } else {
+            $this->update([
+                'status' => self::STATUS_PROGRES,
+                'tanggal_selesai' => null,
+            ]);
+        }
     }
 }

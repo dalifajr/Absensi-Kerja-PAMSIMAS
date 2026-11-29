@@ -54,9 +54,14 @@ class AbsensiModerationController extends Controller
 
     public function destroyFoto(FotoKegiatan $foto): RedirectResponse
     {
+        $penerimaId = $foto->kegiatan?->penerima_bantuan_id;
         Storage::disk('local')->delete($foto->file_path);
         Storage::disk('public')->delete($foto->file_path);
         $foto->delete();
+
+        if ($penerimaId) {
+            $this->recalculatePenerimaStatus($penerimaId);
+        }
 
         return back()->with('success', 'Foto dokumentasi berhasil dihapus.');
     }
@@ -64,31 +69,6 @@ class AbsensiModerationController extends Controller
     private function recalculatePenerimaStatus(int $penerimaId): void
     {
         $penerima = PenerimaBantuan::query()->find($penerimaId);
-        if (! $penerima) {
-            return;
-        }
-
-        $latest = AbsensiKegiatan::query()
-            ->where('penerima_bantuan_id', $penerimaId)
-            ->orderByDesc('tanggal')
-            ->orderByDesc('id')
-            ->first();
-
-        if (! $latest) {
-            $penerima->update([
-                'status' => PenerimaBantuan::STATUS_BELUM,
-                'tanggal_selesai' => null,
-            ]);
-            return;
-        }
-
-        $status = $latest->status_sr_hasil === PenerimaBantuan::STATUS_SELESAI
-            ? PenerimaBantuan::STATUS_SELESAI
-            : PenerimaBantuan::STATUS_PROGRES;
-
-        $penerima->update([
-            'status' => $status,
-            'tanggal_selesai' => $status === PenerimaBantuan::STATUS_SELESAI ? $latest->tanggal->toDateString() : null,
-        ]);
+        $penerima?->syncStatusFromHistory();
     }
 }

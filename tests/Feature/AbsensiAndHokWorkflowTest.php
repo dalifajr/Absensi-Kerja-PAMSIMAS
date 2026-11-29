@@ -45,14 +45,17 @@ class AbsensiAndHokWorkflowTest extends TestCase
             'jenis_pekerjaan' => 'sr',
             'tahap_pekerjaan' => 'Titik nol',
             'penerima_bantuan_id' => $penerima->id,
-            'status_sr_hasil' => 'selesai',
             'lokasi_titik' => 'Dusun II RT 04',
             'latitude' => -4.123456,
             'longitude' => 104.234567,
-            'detail_kegiatan' => 'Pemasangan pipa dinas, meter air, dan uji alir.',
+            'detail_kegiatan' => 'Pemasangan awal titik nol dan klem.',
             'photos' => [
                 UploadedFile::fake()->image('foto1.jpg', 800, 600),
                 UploadedFile::fake()->image('foto2.jpg', 800, 600),
+            ],
+            'photo_stages' => [
+                'Titik nol',
+                'Pemasangan klem seadel',
             ],
         ];
 
@@ -63,13 +66,20 @@ class AbsensiAndHokWorkflowTest extends TestCase
         $this->assertStringContainsString('2 foto', (string) $response->json('warning'));
         $this->assertSame(1, AbsensiKegiatan::query()->count());
 
+        // Belum ada tahap 'Serah Terima' -> status otomatis 'progres', tanggal_selesai null, progres 2/6 = 33%
         $penerima->refresh();
-        $this->assertSame('selesai', $penerima->status);
+        $this->assertSame('progres', $penerima->status);
         $this->assertSame('Dusun II RT 04', $penerima->lokasi_titik);
-        $this->assertNotNull($penerima->tanggal_selesai);
+        $this->assertNull($penerima->tanggal_selesai);
+        $this->assertSame(2, $penerima->srProgress()['completed_count']);
+        $this->assertSame(33, $penerima->srProgress()['percent']);
 
-        // Pastikan foto tersimpan di disk private dan dapat diakses petugas yang login PIN
-        $foto = FotoKegiatan::query()->firstOrFail();
+        // Pastikan foto tersimpan di disk private dengan label tahap masing-masing
+        $fotos = FotoKegiatan::query()->orderBy('id')->get();
+        $this->assertCount(2, $fotos);
+        $this->assertSame('Titik nol', $fotos[0]->tahap_pekerjaan);
+        $this->assertSame('Pemasangan klem seadel', $fotos[1]->tahap_pekerjaan);
+        $foto = $fotos[0];
         Storage::disk('local')->assertExists($foto->file_path);
         $this->get($foto->url())->assertOk();
 
@@ -78,45 +88,55 @@ class AbsensiAndHokWorkflowTest extends TestCase
         $dupResponse->assertOk()->assertJsonPath('ok', true);
         $this->assertSame(1, AbsensiKegiatan::query()->count());
 
-        // Jika status SR diubah kembali ke progres (masih di tahap sama 'Titik nol' + 3 foto),
-        // tanggal_selesai ikut dikosongkan dan persentase tetap 1/6 (17%), tidak naik karena tahap sama!
+        // Upload banyak foto pada tahap sama ('Titik nol') tidak boleh menggelembungkan persentase (tetap 33%)
         $this->postJson('/petugas/absensi', [
             'idempotency_key' => (string) Str::uuid(),
             'tanggal' => '2026-11-21',
             'petugas_ids' => $petugasIds,
             'jenis_pekerjaan' => 'sr',
-            'tahap_pekerjaan' => 'Titik nol',
             'penerima_bantuan_id' => $penerima->id,
-            'status_sr_hasil' => 'progres',
             'photos' => [
                 UploadedFile::fake()->image('foto3.jpg', 800, 600),
                 UploadedFile::fake()->image('foto4.jpg', 800, 600),
-                UploadedFile::fake()->image('foto5.jpg', 800, 600),
             ],
+            'photo_stages' => ['Titik nol', 'Titik nol'],
         ])->assertOk();
 
         $penerima->refresh();
         $this->assertSame('progres', $penerima->status);
-        $this->assertNull($penerima->tanggal_selesai);
-        $this->assertSame(17, $penerima->srProgress()['percent']);
-        $this->assertSame(1, $penerima->srProgress()['completed_count']);
+        $this->assertSame(33, $penerima->srProgress()['percent']);
 
-        // Tambah 2 tahap berbeda -> menjadi 3/6 = 50%
-        foreach (['Pemasangan klem seadel', 'Penggalian pipa SR'] as $tahap) {
-            $this->postJson('/petugas/absensi', [
-                'idempotency_key' => (string) Str::uuid(),
-                'tanggal' => '2026-11-22',
-                'petugas_ids' => $petugasIds,
-                'jenis_pekerjaan' => 'sr',
-                'tahap_pekerjaan' => $tahap,
-                'penerima_bantuan_id' => $penerima->id,
-                'status_sr_hasil' => 'progres',
-            ])->assertOk();
-        }
+        // 1x submit menyelesaikan 4 tahap sisanya sekaligus termasuk 'Serah Terima' -> otomatis 100% & status 'selesai'!
+        $this->postJson('/petugas/absensi', [
+            'idempotency_key' => (string) Str::uuid(),
+            'tanggal' => '2026-11-22',
+            'petugas_ids' => $petugasIds,
+            'jenis_pekerjaan' => 'sr',
+            'penerima_bantuan_id' => $penerima->id,
+            'photos' => [
+                UploadedFile::fake()->image('f5.jpg', 800, 600),
+                UploadedFile::fake()->image('f6.jpg', 800, 600),
+                UploadedFile::fake()->image('f7.jpg', 800, 600),
+                UploadedFile::fake()->image('f8.jpg', 800, 600),
+            ],
+            'photo_stages' => [
+                'Penggalian pipa SR',
+                'Pemasangan rangkaian SR',
+                'Pengecoran',
+                'Serah Terima',
+            ],
+        ])->assertOk();
 
         $penerima->refresh();
-        $this->assertSame(50, $penerima->srProgress()['percent']);
-        $this->assertSame(3, $penerima->srProgress()['completed_count']);
+        $this->assertSame('selesai', $penerima->status);
+        $this->assertNotNull($penerima->tanggal_selesai);
+        $this->assertSame(100, $penerima->srProgress()['percent']);
+        $this->assertSame(6, $penerima->srProgress()['completed_count']);
+
+        // Pastikan estimasi kecepatan persentase SR berjalan aktif
+        $metrics = app(ProjectMetricsService::class)->getDashboardMetrics();
+        $this->assertGreaterThan(0, $metrics['kecepatan_sr_persen_per_hari']);
+        $this->assertNotNull($metrics['proyeksi_tanggal_selesai']);
 
         // Setelah logout PIN, tamu publik TIDAK boleh mengakses foto /media/{path}
         $this->post('/petugas/logout')->assertRedirect('/');
@@ -214,8 +234,16 @@ class AbsensiAndHokWorkflowTest extends TestCase
         $this->assertSame('2026-11-30', $rekapTerbalik['end_date']);
         $this->assertSame(220000, $rekapTerbalik['rows']->firstWhere('petugas.id', $pekerja->id)['estimasi_upah']);
 
-        // Pastikan Rekap HOK Admin, Export CSV HOK & Export CSV Progres SR bekerja
-        $this->get('/admin/rekap-hok?start_date=2026-11-01&end_date=2026-11-30')->assertOk();
+        // Pastikan estimasi gabungan SR + Pipa menghitung kecepatan kedua pekerjaan
+        $dashMetrics = $metricsService->getDashboardMetrics();
+        $this->assertGreaterThan(0, $dashMetrics['kecepatan_sr_persen_per_hari']);
+        $this->assertGreaterThan(0, $dashMetrics['kecepatan_pipa_meter_per_hari']);
+        $this->assertNotNull($dashMetrics['estimasi_sisa_hari_sr']);
+        $this->assertNotNull($dashMetrics['estimasi_sisa_hari_pipa']);
+
+        // Pastikan Rekap Petugas & Rekap HOK Admin menampilkan tabel geser horizontal (.table-scroll-container)
+        $this->get('/petugas/rekap')->assertOk()->assertSee('table-scroll-container')->assertSee('sticky-col');
+        $this->get('/admin/rekap-hok?start_date=2026-11-01&end_date=2026-11-30')->assertOk()->assertSee('table-scroll-container')->assertSee('sticky-col');
         $this->get('/admin/rekap-hok/export?start_date=2026-11-01&end_date=2026-11-30')->assertOk();
         $this->get('/admin/penerima/export')->assertOk();
     }

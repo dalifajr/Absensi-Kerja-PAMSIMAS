@@ -6,9 +6,13 @@
 <div class="stack">
     {{-- Progress Utama Sambungan Rumah (SR) --}}
     <section class="card">
-        <div style="display:flex; justify-content:space-between; align-items:baseline; gap:8px; margin-bottom:8px;">
+        <div style="display:flex; justify-content:space-between; align-items:baseline; gap:8px; margin-bottom:4px;">
             <h2 class="section-title" style="margin:0;">Realisasi Sambungan Rumah (SR)</h2>
             <span style="font-size:1.25rem; font-weight:800; color:var(--primary);">{{ $metrics['persen_sr'] }}%</span>
+        </div>
+        <div class="muted" style="font-size:12px; margin-bottom:8px;">
+            Progres tahapan SR: <strong>{{ $metrics['total_tahap_sr_tercapai'] }} / {{ $metrics['target_tahap_sr'] }}</strong> tahap
+            ({{ $metrics['sr_selesai'] }} rumah sudah Serah Terima)
         </div>
 
         <div class="progress-track" role="progressbar" aria-valuenow="{{ $metrics['persen_sr'] }}" aria-valuemin="0" aria-valuemax="100">
@@ -56,20 +60,41 @@
             </div>
             @if($metrics['proyeksi_tanggal_selesai'])
                 <div class="card-tonal" style="margin-bottom:10px;">
-                    <div class="stat-label">Proyeksi Tanggal Selesai SR</div>
+                    <div class="stat-label">Proyeksi Tanggal Selesai Proyek (SR &amp; Pipa)</div>
                     <div style="font-size:1.35rem; font-weight:800; color:var(--primary); margin-top:2px;">
                         {{ $metrics['proyeksi_tanggal_selesai']->translatedFormat('d M Y') }}
                     </div>
                     <div class="muted" style="font-size:13px; margin-top:4px;">
-                        Kecepatan rata-rata: <strong>{{ $metrics['rata_rata_sr_per_hari'] }} SR / hari kerja</strong>
-                        ({{ $metrics['estimasi_sisa_hari'] }} hari kerja tersisa)
+                        Estimasi sisa: <strong>{{ $metrics['estimasi_sisa_hari'] }} hari kerja aktif</strong>
+                    </div>
+                    <div style="margin-top:8px; padding-top:8px; border-top:1px solid var(--outline-variant); font-size:12px; display:flex; flex-direction:column; gap:4px;">
+                        <div>
+                            <span class="muted">Kecepatan SR:</span>
+                            @if($metrics['kecepatan_sr_persen_per_hari'] > 0)
+                                <strong>+{{ $metrics['kecepatan_sr_persen_per_hari'] }}% / hari</strong>
+                                ({{ $metrics['kecepatan_sr_tahap_per_hari'] }} tahap/hari, sisa {{ $metrics['estimasi_sisa_hari_sr'] }} hari)
+                            @else
+                                <span class="muted">Belum ada progres SR</span>
+                            @endif
+                        </div>
+                        @if($metrics['target_pipa_meter'])
+                            <div>
+                                <span class="muted">Kecepatan Jalur Pipa:</span>
+                                @if($metrics['kecepatan_pipa_meter_per_hari'] > 0)
+                                    <strong>{{ number_format($metrics['kecepatan_pipa_meter_per_hari'], 1, ',', '.') }} m / hari</strong>
+                                    (+{{ $metrics['kecepatan_pipa_persen_per_hari'] }}%/hari, sisa {{ $metrics['estimasi_sisa_hari_pipa'] }} hari)
+                                @else
+                                    <span class="muted">Belum ada meter pipa tercatat</span>
+                                @endif
+                            </div>
+                        @endif
                     </div>
                 </div>
             @else
                 <div class="card-tonal" style="margin-bottom:10px;">
                     <div style="font-weight:700;">Belum Cukup Data Proyeksi</div>
                     <div class="muted" style="font-size:13px; margin-top:4px;">
-                        Estimasi otomatis akan muncul setelah minimal 1 titik SR ditandai selesai oleh petugas lapangan.
+                        Estimasi otomatis muncul segera setelah ada pergerakan tahapan SR atau meter jalur pipa terpasang.
                     </div>
                 </div>
             @endif

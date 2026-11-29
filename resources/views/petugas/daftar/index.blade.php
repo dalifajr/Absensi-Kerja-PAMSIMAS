@@ -118,9 +118,9 @@
                         <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px; flex-wrap:wrap;">
                             <div style="display:flex; flex-wrap:wrap; gap:6px;">
                                 <span class="badge {{ $k->isSr() ? 'badge-primary' : 'badge-neutral' }}">{{ $k->jenisLabel() }}</span>
-                                @if($k->tahap_pekerjaan)
-                                    <span class="badge badge-neutral">{{ $k->tahap_pekerjaan }}</span>
-                                @endif
+                                @foreach($k->allTahap() as $th)
+                                    <span class="badge badge-neutral">{{ $th }}</span>
+                                @endforeach
                                 @if($k->status_sr_hasil)
                                     <span class="badge badge-{{ $k->status_sr_hasil }}">{{ ucfirst($k->status_sr_hasil) }}</span>
                                 @endif
@@ -152,8 +152,12 @@
                         @if($k->fotoKegiatan->isNotEmpty())
                             <div class="photo-grid">
                                 @foreach($k->fotoKegiatan as $foto)
-                                    <div class="photo-thumb-card" style="cursor:pointer;" onclick="window.openPhotoLightbox('{{ $foto->url() }}', '{{ addslashes($k->penerimaBantuan?->nama ?? $k->jenisLabel()) }} - {{ $k->tanggal->translatedFormat('d M Y') }}')">
+                                    @php($capStage = $foto->tahap_pekerjaan ?: $k->tahap_pekerjaan)
+                                    <div class="photo-thumb-card" style="cursor:pointer;" onclick="window.openPhotoLightbox('{{ $foto->url() }}', '{{ addslashes(($k->penerimaBantuan?->nama ?? $k->jenisLabel()) . ($capStage ? ' - ' . $capStage : '')) }} ({{ $k->tanggal->translatedFormat('d M Y') }})')">
                                         <img src="{{ $foto->url() }}" alt="Foto dokumentasi" loading="lazy">
+                                        @if($capStage)
+                                            <span style="position:absolute; left:6px; bottom:6px; right:6px; background:rgba(15,23,42,0.82); color:#fff; font-size:11px; font-weight:700; padding:3px 6px; border-radius:6px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">{{ $capStage }}</span>
+                                        @endif
                                     </div>
                                 @endforeach
                             </div>

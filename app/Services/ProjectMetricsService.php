@@ -22,14 +22,28 @@ class ProjectMetricsService
     {
         $setting = ProjectSetting::current();
 
-        $totalPenerima = PenerimaBantuan::query()->count();
-        $srSelesai = PenerimaBantuan::query()->where('status', PenerimaBantuan::STATUS_SELESAI)->count();
-        $srProgres = PenerimaBantuan::query()->where('status', PenerimaBantuan::STATUS_PROGRES)->count();
+        $penerimaList = PenerimaBantuan::query()
+            ->with([
+                'absensiKegiatan:id,penerima_bantuan_id,tahap_pekerjaan,tahapan_pekerjaan',
+                'absensiKegiatan.fotoKegiatan:id,absensi_kegiatan_id,tahap_pekerjaan',
+            ])
+            ->get(['id', 'status', 'tanggal_selesai']);
+
+        $totalPenerima = $penerimaList->count();
+        $srSelesai = $penerimaList->where('status', PenerimaBantuan::STATUS_SELESAI)->count();
+        $srProgres = $penerimaList->where('status', PenerimaBantuan::STATUS_PROGRES)->count();
         $srBelum = max(0, $totalPenerima - $srSelesai - $srProgres);
 
         $targetSr = max(1, $setting->effectiveTargetSr($totalPenerima));
-        $persenSr = min(100, round(($srSelesai / $targetSr) * 100, 1));
+        $totalStagesPerSr = count(AbsensiKegiatan::TAHAP_SR);
+        $targetTahapSr = $targetSr * $totalStagesPerSr;
+        $totalTahapSrTercapai = $penerimaList->sum(fn (PenerimaBantuan $p) => $p->srProgress()['completed_count']);
+
+        // Persentase SR berbasis pergerakan tahapan (lebih mencerminkan progres nyata harian)
+        $persenSr = min(100, round(($totalTahapSrTercapai / max(1, $targetTahapSr)) * 100, 1));
+        $persenSrSelesai = min(100, round(($srSelesai / $targetSr) * 100, 1));
         $sisaSr = max(0, $targetSr - $srSelesai);
+        $sisaTahapSr = max(0, $targetTahapSr - $totalTahapSrTercapai);
 
         $totalPipaMeter = (float) AbsensiKegiatan::query()
             ->where('jenis_pekerjaan', AbsensiKegiatan::JENIS_PIPA)
@@ -41,40 +55,77 @@ class ProjectMetricsService
         $persenPipa = ($targetPipa && $targetPipa > 0)
             ? min(100, round(($totalPipaMeter / $targetPipa) * 100, 1))
             : null;
+        $sisaPipaMeter = ($targetPipa && $targetPipa > 0)
+            ? max(0.0, round($targetPipa - $totalPipaMeter, 2))
+            : 0.0;
 
         $totalKegiatan = AbsensiKegiatan::query()->count();
         $totalFoto = FotoKegiatan::query()->count();
         $totalPetugasAktif = Petugas::query()->aktif()->count();
         $lastKegiatan = AbsensiKegiatan::query()->orderByDesc('tanggal')->orderByDesc('id')->first();
 
-        // Hitung kecepatan harian SR (run-rate berdasarkan hari kerja aktif SR)
-        $hariKerjaSr = AbsensiKegiatan::query()
+        // 1. Kecepatan pergerakan persentase SR per hari kerja aktif SR
+        $hariKerjaSr = (int) (AbsensiKegiatan::query()
             ->where('jenis_pekerjaan', AbsensiKegiatan::JENIS_SR)
             ->selectRaw('COUNT(DISTINCT tanggal) as total_hari')
-            ->value('total_hari');
-        $hariKerjaSr = (int) ($hariKerjaSr ?? 0);
+            ->value('total_hari') ?? 0);
 
+        $kecepatanSrPersenPerHari = ($hariKerjaSr > 0 && $persenSr > 0)
+            ? round($persenSr / $hariKerjaSr, 2)
+            : 0.0;
+        $kecepatanSrTahapPerHari = ($hariKerjaSr > 0 && $totalTahapSrTercapai > 0)
+            ? round($totalTahapSrTercapai / $hariKerjaSr, 2)
+            : 0.0;
         $rataRataSrPerHari = ($hariKerjaSr > 0 && $srSelesai > 0)
             ? round($srSelesai / $hariKerjaSr, 2)
+            : round($kecepatanSrTahapPerHari / max(1, $totalStagesPerSr), 2);
+
+        $estimasiSisaHariSr = null;
+        if ($sisaTahapSr === 0 && $totalPenerima > 0) {
+            $estimasiSisaHariSr = 0;
+        } elseif ($kecepatanSrTahapPerHari > 0) {
+            $estimasiSisaHariSr = (int) ceil($sisaTahapSr / $kecepatanSrTahapPerHari);
+        }
+
+        // 2. Kecepatan pergerakan pemasangan jalur pipa per hari kerja aktif Pipa
+        $hariKerjaPipa = (int) (AbsensiKegiatan::query()
+            ->where('jenis_pekerjaan', AbsensiKegiatan::JENIS_PIPA)
+            ->selectRaw('COUNT(DISTINCT tanggal) as total_hari')
+            ->value('total_hari') ?? 0);
+
+        $kecepatanPipaMeterPerHari = ($hariKerjaPipa > 0 && $totalPipaMeter > 0)
+            ? round($totalPipaMeter / $hariKerjaPipa, 2)
+            : 0.0;
+        $kecepatanPipaPersenPerHari = ($hariKerjaPipa > 0 && $persenPipa !== null && $persenPipa > 0)
+            ? round($persenPipa / $hariKerjaPipa, 2)
             : 0.0;
 
+        $estimasiSisaHariPipa = null;
+        if ($targetPipa && $targetPipa > 0) {
+            if ($sisaPipaMeter <= 0) {
+                $estimasiSisaHariPipa = 0;
+            } elseif ($kecepatanPipaMeterPerHari > 0) {
+                $estimasiSisaHariPipa = (int) ceil($sisaPipaMeter / $kecepatanPipaMeterPerHari);
+            }
+        }
+
+        // 3. Gabungan estimasi sisa hari kerja (SR + Jalur Pipa)
         $estimasiSisaHari = null;
         $proyeksiTanggalSelesai = null;
         $statusJadwal = 'belum_cukup_data';
-        $statusJadwalLabel = 'Menunggu data pekerjaan SR selesai';
+        $statusJadwalLabel = 'Menunggu data progres SR / Pipa';
 
-        if ($sisaSr === 0 && $totalPenerima > 0) {
+        $srDoneAll = ($sisaTahapSr === 0 && $totalPenerima > 0);
+        $pipaDoneAll = (! $targetPipa || $targetPipa <= 0 || $sisaPipaMeter <= 0);
+
+        if ($srDoneAll && $pipaDoneAll) {
             $estimasiSisaHari = 0;
-            $proyeksiTanggalSelesai = PenerimaBantuan::query()
-                ->where('status', PenerimaBantuan::STATUS_SELESAI)
-                ->max('tanggal_selesai');
-            $proyeksiTanggalSelesai = $proyeksiTanggalSelesai
-                ? Carbon::parse($proyeksiTanggalSelesai)
-                : now();
+            $maxSelesai = $penerimaList->max('tanggal_selesai');
+            $proyeksiTanggalSelesai = $maxSelesai ? Carbon::parse($maxSelesai) : now();
             $statusJadwal = 'selesai';
-            $statusJadwalLabel = 'Target SR Tercapai 100%';
-        } elseif ($rataRataSrPerHari > 0) {
-            $estimasiSisaHari = (int) ceil($sisaSr / $rataRataSrPerHari);
+            $statusJadwalLabel = 'Target Proyek Tercapai 100%';
+        } elseif ($estimasiSisaHariSr !== null || $estimasiSisaHariPipa !== null) {
+            $estimasiSisaHari = (int) (($estimasiSisaHariSr ?? 0) + ($estimasiSisaHariPipa ?? 0));
             $proyeksiTanggalSelesai = now()->copy()->addDays($estimasiSisaHari);
 
             if ($setting->target_selesai) {
@@ -104,15 +155,26 @@ class ProjectMetricsService
             'sr_belum' => $srBelum,
             'sisa_sr' => $sisaSr,
             'persen_sr' => $persenSr,
+            'persen_sr_selesai' => $persenSrSelesai,
+            'total_tahap_sr_tercapai' => $totalTahapSrTercapai,
+            'target_tahap_sr' => $targetTahapSr,
             'total_pipa_meter' => round($totalPipaMeter, 2),
             'target_pipa_meter' => $targetPipa,
+            'sisa_pipa_meter' => $sisaPipaMeter,
             'persen_pipa' => $persenPipa,
             'total_sesi_pipa' => $totalSesiPipa,
             'total_kegiatan' => $totalKegiatan,
             'total_foto' => $totalFoto,
             'total_petugas_aktif' => $totalPetugasAktif,
             'hari_kerja_sr' => $hariKerjaSr,
+            'hari_kerja_pipa' => $hariKerjaPipa,
             'rata_rata_sr_per_hari' => $rataRataSrPerHari,
+            'kecepatan_sr_persen_per_hari' => $kecepatanSrPersenPerHari,
+            'kecepatan_sr_tahap_per_hari' => $kecepatanSrTahapPerHari,
+            'estimasi_sisa_hari_sr' => $estimasiSisaHariSr,
+            'kecepatan_pipa_meter_per_hari' => $kecepatanPipaMeterPerHari,
+            'kecepatan_pipa_persen_per_hari' => $kecepatanPipaPersenPerHari,
+            'estimasi_sisa_hari_pipa' => $estimasiSisaHariPipa,
             'estimasi_sisa_hari' => $estimasiSisaHari,
             'proyeksi_tanggal_selesai' => $proyeksiTanggalSelesai,
             'status_jadwal' => $statusJadwal,

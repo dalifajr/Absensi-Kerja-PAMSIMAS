@@ -36,6 +36,7 @@ class AbsensiKegiatan extends Model
         'tanggal',
         'jenis_pekerjaan',
         'tahap_pekerjaan',
+        'tahapan_pekerjaan',
         'penerima_bantuan_id',
         'lokasi_titik',
         'latitude',
@@ -57,10 +58,40 @@ class AbsensiKegiatan extends Model
     {
         return [
             'tanggal' => 'date',
+            'tahapan_pekerjaan' => 'array',
             'latitude' => 'decimal:7',
             'longitude' => 'decimal:7',
             'panjang_pipa_meter' => 'decimal:2',
         ];
+    }
+
+    /**
+     * Daftar seluruh tahap unik yang tercatat pada kegiatan ini (multi-foto maupun tahap utama).
+     *
+     * @return array<int, string>
+     */
+    public function allTahap(): array
+    {
+        $valid = self::tahapOptions($this->jenis_pekerjaan);
+        $raw = [];
+
+        if (is_array($this->tahapan_pekerjaan)) {
+            $raw = array_merge($raw, $this->tahapan_pekerjaan);
+        }
+        if (is_string($this->tahap_pekerjaan) && $this->tahap_pekerjaan !== '') {
+            $raw[] = $this->tahap_pekerjaan;
+        }
+        if ($this->relationLoaded('fotoKegiatan')) {
+            foreach ($this->fotoKegiatan as $foto) {
+                if (is_string($foto->tahap_pekerjaan) && $foto->tahap_pekerjaan !== '') {
+                    $raw[] = $foto->tahap_pekerjaan;
+                }
+            }
+        }
+
+        $unique = array_values(array_unique(array_filter($raw, fn ($v) => is_string($v) && in_array($v, $valid, true))));
+
+        return array_values(array_filter($valid, fn ($s) => in_array($s, $unique, true)));
     }
 
     public function penerimaBantuan(): BelongsTo

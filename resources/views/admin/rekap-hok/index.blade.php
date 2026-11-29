@@ -57,102 +57,89 @@
         </div>
     </section>
 
-    {{-- Mobile Cards (Smartphone) --}}
-    <div class="mobile-card-list">
-        @forelse($rekap['rows'] as $row)
-            <details class="card" style="padding:14px;">
-                <summary style="list-style:none; cursor:pointer;">
-                    <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px;">
-                        <div>
-                            <div style="font-weight:700; font-size:15px;">{{ $row['petugas']->nama }}</div>
-                            <div class="muted" style="font-size:12px;">
-                                {{ $row['petugas']->jabatan ?: 'Petugas' }} &middot;
-                                Tarif Rp {{ number_format($row['tarif_aktif'], 0, ',', '.') }}/HOK
-                            </div>
-                        </div>
-                        <div style="text-align:right;">
-                            <div style="font-weight:800; color:var(--primary); font-size:15px;">
-                                Rp {{ number_format($row['estimasi_upah'], 0, ',', '.') }}
-                            </div>
-                            <div class="muted" style="font-size:12px;">{{ $row['jumlah_hok'] }} HOK ({{ $row['jumlah_kegiatan'] }} keg.)</div>
-                        </div>
-                    </div>
-                </summary>
-
-                @if($row['rincian_harian']->isNotEmpty())
-                    <div style="margin-top:12px; padding-top:10px; border-top:1px solid var(--surface-container-high);" class="stack">
-                        @foreach($row['rincian_harian'] as $hari)
-                            <div class="card-tonal" style="padding:10px 12px; font-size:13px;">
-                                <div style="display:flex; justify-content:space-between; font-weight:700;">
-                                    <span>{{ \Carbon\Carbon::parse($hari['tanggal'])->translatedFormat('d M Y') }}</span>
-                                    <span>Rp {{ number_format($hari['upah'], 0, ',', '.') }}</span>
-                                </div>
-                                <div class="muted" style="font-size:12px; margin-top:4px;">
-                                    @foreach($hari['kegiatan'] as $k)
-                                        <div>&bull; {{ $k['jenis'] }}{{ $k['penerima'] ? ': ' . $k['penerima'] : '' }}</div>
-                                    @endforeach
-                                </div>
-                            </div>
-                        @endforeach
-                    </div>
-                @else
-                    <p class="muted" style="font-size:13px; margin:10px 0 0;">Belum ada kehadiran pada periode ini.</p>
-                @endif
-            </details>
-        @empty
-            <div class="empty-state">Belum ada data petugas.</div>
-        @endforelse
-    </div>
-
-    {{-- Desktop & Print Table --}}
-    <section class="card desktop-table-wrap" style="padding:0; overflow:hidden;">
-        <table class="data-table">
-            <thead>
-                <tr>
-                    <th>No</th>
-                    <th>Nama Petugas</th>
-                    <th>Jabatan</th>
-                    <th>Tarif HOK Aktif</th>
-                    <th>Hari Hadir (HOK)</th>
-                    <th>Total Kegiatan</th>
-                    <th style="text-align:right;">Estimasi Dibayarkan</th>
-                </tr>
-            </thead>
-            <tbody>
-                @foreach($rekap['rows'] as $i => $row)
+    {{-- Tabel Rekap HOK & Upah (Dapat Digeser Kiri-Kanan di Smartphone) --}}
+    @if($rekap['rows']->isEmpty())
+        <div class="empty-state">Belum ada data petugas.</div>
+    @else
+        <section class="table-scroll-container">
+            <div class="table-scroll-hint no-print">&larr; Geser tabel ke kiri / kanan untuk melihat seluruh kolom &rarr;</div>
+            <table class="data-table">
+                <thead>
                     <tr>
-                        <td>{{ $i + 1 }}</td>
-                        <td>
-                            <strong>{{ $row['petugas']->nama }}</strong>
-                            @if(! $row['petugas']->is_active)
-                                <span class="badge badge-neutral">Nonaktif</span>
-                            @endif
-                        </td>
-                        <td>{{ $row['petugas']->jabatan ?: '-' }}</td>
-                        <td>
-                            Rp {{ number_format($row['tarif_aktif'], 0, ',', '.') }}
-                            <div class="muted" style="font-size:11px;">{{ $row['pakai_tarif_default'] ? 'Default' : 'Khusus' }}</div>
-                        </td>
-                        <td><strong>{{ $row['jumlah_hok'] }}</strong> HOK</td>
-                        <td>{{ $row['jumlah_kegiatan'] }}</td>
-                        <td style="text-align:right; font-weight:800; color:var(--primary);">
-                            Rp {{ number_format($row['estimasi_upah'], 0, ',', '.') }}
+                        <th>No</th>
+                        <th class="sticky-col">Nama Petugas</th>
+                        <th>Jabatan</th>
+                        <th>Tarif HOK Aktif</th>
+                        <th style="text-align:center;">Hari Hadir (HOK)</th>
+                        <th style="text-align:center;">Total Kegiatan</th>
+                        <th style="text-align:right;">Estimasi Dibayarkan</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach($rekap['rows'] as $i => $row)
+                        <tr>
+                            <td>{{ $i + 1 }}</td>
+                            <td class="sticky-col">
+                                <strong>{{ $row['petugas']->nama }}</strong>
+                                @if(! $row['petugas']->is_active)
+                                    <span class="badge badge-neutral">Nonaktif</span>
+                                @endif
+                            </td>
+                            <td>{{ $row['petugas']->jabatan ?: '-' }}</td>
+                            <td>
+                                Rp {{ number_format($row['tarif_aktif'], 0, ',', '.') }}
+                                <span class="muted" style="font-size:11px;">({{ $row['pakai_tarif_default'] ? 'Default' : 'Khusus' }})</span>
+                            </td>
+                            <td style="text-align:center;"><strong>{{ $row['jumlah_hok'] }}</strong> HOK</td>
+                            <td style="text-align:center;">{{ $row['jumlah_kegiatan'] }}</td>
+                            <td style="text-align:right; font-weight:800; color:var(--primary);">
+                                Rp {{ number_format($row['estimasi_upah'], 0, ',', '.') }}
+                            </td>
+                        </tr>
+                    @endforeach
+                </tbody>
+                <tfoot>
+                    <tr style="background:var(--surface-container-low); font-weight:800;">
+                        <td></td>
+                        <td class="sticky-col">TOTAL KESELURUHAN</td>
+                        <td></td>
+                        <td></td>
+                        <td style="text-align:center;">{{ $rekap['grand_total_hok'] }} HOK</td>
+                        <td style="text-align:center;">{{ $rekap['grand_total_kegiatan'] }}</td>
+                        <td style="text-align:right; font-size:16px; color:var(--primary);">
+                            Rp {{ number_format($rekap['grand_total_upah'], 0, ',', '.') }}
                         </td>
                     </tr>
+                </tfoot>
+            </table>
+        </section>
+
+        {{-- Rincian Harian per Petugas (Opsional Expand) --}}
+        <details class="card no-print" style="padding:14px;">
+            <summary style="cursor:pointer; font-weight:700; font-size:14px;">Lihat Rincian Upah &amp; Kegiatan per Tanggal</summary>
+            <div class="stack" style="margin-top:12px;">
+                @foreach($rekap['rows'] as $row)
+                    @if($row['rincian_harian']->isNotEmpty())
+                        <div class="card-tonal" style="padding:10px 12px; font-size:13px;">
+                            <div style="display:flex; justify-content:space-between; font-weight:700;">
+                                <span>{{ $row['petugas']->nama }} ({{ $row['jumlah_hok'] }} HOK)</span>
+                                <span style="color:var(--primary);">Rp {{ number_format($row['estimasi_upah'], 0, ',', '.') }}</span>
+                            </div>
+                            <div class="muted" style="font-size:12px; margin-top:4px;">
+                                @foreach($row['rincian_harian'] as $hari)
+                                    <div style="margin-top:3px;">
+                                        <strong>{{ \Carbon\Carbon::parse($hari['tanggal'])->translatedFormat('d M Y') }}</strong>
+                                        (Rp {{ number_format($hari['upah'], 0, ',', '.') }}):
+                                        {{ collect($hari['kegiatan'])->map(fn($k) => $k['jenis'] . ($k['penerima'] ? ' - ' . $k['penerima'] : ''))->implode('; ') }}
+                                    </div>
+                                @endforeach
+                            </div>
+                        </div>
+                    @endif
                 @endforeach
-            </tbody>
-            <tfoot>
-                <tr style="background:var(--surface-container-low); font-weight:800;">
-                    <td colspan="4">TOTAL KESELURUHAN</td>
-                    <td>{{ $rekap['grand_total_hok'] }} HOK</td>
-                    <td>{{ $rekap['grand_total_kegiatan'] }}</td>
-                    <td style="text-align:right; font-size:16px; color:var(--primary);">
-                        Rp {{ number_format($rekap['grand_total_upah'], 0, ',', '.') }}
-                    </td>
-                </tr>
-            </tfoot>
-        </table>
-    </section>
+            </div>
+        </details>
+    @endif
 
     <p class="muted" style="font-size:12px;">
         Catatan perhitungan: Jika seorang petugas mengikuti lebih dari satu pekerjaan pada tanggal yang sama, kehadiran tetap dihitung <strong>1 HOK</strong> untuk tanggal tersebut.

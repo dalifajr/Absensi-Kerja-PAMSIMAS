@@ -12,6 +12,7 @@ class FotoKegiatan extends Model
 
     protected $fillable = [
         'absensi_kegiatan_id',
+        'tahap_pekerjaan',
         'file_path',
         'original_name',
         'ukuran_kb',

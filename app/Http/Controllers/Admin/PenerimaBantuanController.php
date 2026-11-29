@@ -19,7 +19,10 @@ class PenerimaBantuanController extends Controller
         $status = (string) $request->query('status', '');
 
         $query = PenerimaBantuan::query()
-            ->with(['absensiKegiatan:id,penerima_bantuan_id,tahap_pekerjaan'])
+            ->with([
+                'absensiKegiatan:id,penerima_bantuan_id,tahap_pekerjaan,tahapan_pekerjaan',
+                'absensiKegiatan.fotoKegiatan:id,absensi_kegiatan_id,tahap_pekerjaan',
+            ])
             ->withCount('absensiKegiatan')
             ->search($search);
 
@@ -240,7 +243,9 @@ class PenerimaBantuanController extends Controller
     {
         $rows = PenerimaBantuan::query()
             ->withCount('absensiKegiatan')
-            ->with(['absensiKegiatan' => fn ($q) => $q->withCount('fotoKegiatan')])
+            ->with([
+                'absensiKegiatan' => fn ($q) => $q->withCount('fotoKegiatan')->with('fotoKegiatan:id,absensi_kegiatan_id,tahap_pekerjaan'),
+            ])
             ->orderByRaw('CASE WHEN no_urut_pdf IS NULL THEN 1 ELSE 0 END')
             ->orderBy('no_urut_pdf')
             ->orderBy('nama')

@@ -21,7 +21,10 @@ class PekerjaanPenerimaController extends Controller
         $jenis = (string) $request->query('jenis', '');
 
         $penerimaQuery = PenerimaBantuan::query()
-            ->with(['absensiKegiatan:id,penerima_bantuan_id,tahap_pekerjaan'])
+            ->with([
+                'absensiKegiatan:id,penerima_bantuan_id,tahap_pekerjaan,tahapan_pekerjaan',
+                'absensiKegiatan.fotoKegiatan:id,absensi_kegiatan_id,tahap_pekerjaan',
+            ])
             ->withCount(['absensiKegiatan'])
             ->search($search);
 
