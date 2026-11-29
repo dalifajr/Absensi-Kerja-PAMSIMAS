@@ -24,6 +24,9 @@
                     <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:10px; flex-wrap:wrap;">
                         <div>
                             <span class="badge {{ $item->isSr() ? 'badge-primary' : 'badge-neutral' }}">{{ $item->jenisLabel() }}</span>
+                            @if($item->tahap_pekerjaan)
+                                <span class="badge badge-neutral">{{ $item->tahap_pekerjaan }}</span>
+                            @endif
                             @if($item->status_sr_hasil)
                                 <span class="badge badge-{{ $item->status_sr_hasil }}">{{ ucfirst($item->status_sr_hasil) }}</span>
                             @endif

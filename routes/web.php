@@ -8,6 +8,7 @@ use App\Http\Controllers\Admin\PetugasController;
 use App\Http\Controllers\Admin\ProjectSettingController;
 use App\Http\Controllers\Admin\RekapHokController;
 use App\Http\Controllers\Petugas\AbsensiController;
+use App\Http\Controllers\Petugas\GeocodeController;
 use App\Http\Controllers\Petugas\PekerjaanPenerimaController;
 use App\Http\Controllers\Petugas\RekapPetugasController;
 use App\Http\Controllers\PetugasPinAuthController;
@@ -44,6 +45,7 @@ Route::prefix('petugas')->name('petugas.')->group(function () {
     Route::middleware('petugas.pin')->group(function () {
         Route::get('/absensi/buat', [AbsensiController::class, 'create'])->name('absensi.create');
         Route::post('/absensi', [AbsensiController::class, 'store'])->name('absensi.store');
+        Route::get('/geocode/reverse', [GeocodeController::class, 'reverse'])->name('geocode.reverse');
 
         // Menu Gabungan: Daftar Pekerjaan & List Penerima Bantuan
         Route::get('/daftar', [PekerjaanPenerimaController::class, 'index'])->name('daftar');
@@ -86,6 +88,7 @@ Route::prefix('admin')->name('admin.')->group(function () {
         Route::put('/pengaturan', [ProjectSettingController::class, 'update'])->name('pengaturan.update');
         Route::post('/pengaturan/pin', [ProjectSettingController::class, 'updatePin'])->name('pengaturan.pin');
         Route::post('/pengaturan/password', [ProjectSettingController::class, 'updateAdminPassword'])->name('pengaturan.password');
+        Route::post('/pengaturan/reset-pekerjaan', [ProjectSettingController::class, 'resetAllPekerjaan'])->name('pengaturan.reset-pekerjaan');
 
         // Rekap HOK & Estimasi Pembayaran Upah
         Route::get('/rekap-hok', [RekapHokController::class, 'index'])->name('rekap-hok.index');

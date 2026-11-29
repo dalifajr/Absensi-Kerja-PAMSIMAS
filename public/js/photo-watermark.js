@@ -69,7 +69,7 @@
             const ctx = canvas.getContext('2d');
             ctx.drawImage(img, 0, 0, width, height);
 
-            // Susun baris teks watermark (Nama Penerima / Segmen + Lokasi Titik + GPS + Waktu)
+            // Susun baris teks watermark (Tahap + Nama Penerima + Alamat GPS Otomatis + GPS + Waktu)
             const baseFont = Math.max(16, Math.round(width * 0.022));
             const titleFont = Math.round(baseFont * 1.12);
             const padX = Math.round(width * 0.028);
@@ -78,7 +78,8 @@
             const maxTextWidth = width - padX * 2;
 
             const jenisLabel = meta.jenisPekerjaan === 'sr' ? 'PEMASANGAN SR' : 'PEMASANGAN JALUR PIPA';
-            const headerLine = `HAMP PAMSIMAS 2026 | ${jenisLabel}`;
+            const tahapSuffix = meta.tahapPekerjaan ? ` - ${meta.tahapPekerjaan}` : '';
+            const headerLine = `HAMP PAMSIMAS 2026 | ${jenisLabel}${tahapSuffix}`;
 
             const bodyLines = [];
             ctx.font = `600 ${baseFont}px sans-serif`;
@@ -87,12 +88,22 @@
                 bodyLines.push(...wrapLines(ctx, `Penerima: ${meta.namaPenerima}`, maxTextWidth));
             }
 
-            const lokasiParts = [];
-            if (meta.lokasiTitik) lokasiParts.push(meta.lokasiTitik);
-            if (meta.desaDefault) lokasiParts.push(`Desa ${meta.desaDefault}`);
-            if (meta.kecamatanDefault) lokasiParts.push(`Kec. ${meta.kecamatanDefault}`);
-            const lokasiText = lokasiParts.join(', ') || 'Desa Tanjung Makmur, Sinar Peninjauan';
-            bodyLines.push(...wrapLines(ctx, `Lokasi: ${lokasiText}`, maxTextWidth));
+            let lokasiText = '';
+            if (meta.gpsAddress) {
+                const manual = (meta.lokasiTitik || '').trim();
+                if (manual && !meta.gpsAddress.toLowerCase().includes(manual.toLowerCase())) {
+                    lokasiText = `${manual}, ${meta.gpsAddress}`;
+                } else {
+                    lokasiText = meta.gpsAddress;
+                }
+            } else {
+                const lokasiParts = [];
+                if (meta.lokasiTitik) lokasiParts.push(meta.lokasiTitik);
+                if (meta.desaDefault) lokasiParts.push(`Desa ${meta.desaDefault}`);
+                if (meta.kecamatanDefault) lokasiParts.push(`Kec. ${meta.kecamatanDefault}`);
+                lokasiText = lokasiParts.join(', ') || 'Desa Tanjung Makmur, Sinar Peninjauan';
+            }
+            bodyLines.push(...wrapLines(ctx, `Alamat: ${lokasiText}`, maxTextWidth));
 
             const timeStr = formatWibDateTime(new Date());
             const gpsStr = (meta.latitude && meta.longitude)
@@ -100,27 +111,34 @@
                 : `Waktu: ${timeStr}`;
             bodyLines.push(...wrapLines(ctx, gpsStr, maxTextWidth));
 
-            const boxHeight = padY * 2 + Math.round(titleFont * 1.4) + (bodyLines.length * lineHeight);
+            ctx.font = `700 ${titleFont}px sans-serif`;
+            const headerLines = wrapLines(ctx, headerLine, maxTextWidth);
+            const headerLineHeight = Math.round(titleFont * 1.32);
+
+            const boxHeight = padY * 2 + (headerLines.length * headerLineHeight) + Math.round(baseFont * 0.35) + (bodyLines.length * lineHeight);
             const boxY = height - boxHeight;
 
             // Latar belakang gelap semi-transparan agar kontras sangat tinggi
-            ctx.fillStyle = 'rgba(15, 23, 42, 0.80)';
+            ctx.fillStyle = 'rgba(15, 23, 42, 0.82)';
             ctx.fillRect(0, boxY, width, boxHeight);
 
             // Garis aksen biru tipis di atas panel watermark
             ctx.fillStyle = '#60a5fa';
             ctx.fillRect(0, boxY, width, Math.max(3, Math.round(width * 0.004)));
 
-            // Tulis judul watermark
-            let cursorY = boxY + padY + titleFont;
+            // Tulis judul watermark (multi-baris bila panjang)
+            let cursorY = boxY + padY;
             ctx.font = `700 ${titleFont}px sans-serif`;
             ctx.fillStyle = '#dbeafe';
-            ctx.fillText(headerLine, padX, cursorY);
+            for (const hLine of headerLines) {
+                cursorY += headerLineHeight;
+                ctx.fillText(hLine, padX, cursorY);
+            }
 
             // Tulis baris detail
             ctx.font = `600 ${baseFont}px sans-serif`;
             ctx.fillStyle = '#ffffff';
-            cursorY += Math.round(titleFont * 0.4);
+            cursorY += Math.round(baseFont * 0.35);
             for (const line of bodyLines) {
                 cursorY += lineHeight;
                 ctx.fillText(line, padX, cursorY);

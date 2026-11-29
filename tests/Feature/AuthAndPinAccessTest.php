@@ -23,9 +23,10 @@ class AuthAndPinAccessTest extends TestCase
         $response = $this->get('/');
 
         $response->assertOk();
+        $response->assertDontSee('Dashboard Monitoring Proyek');
         $response->assertSee('Realisasi Sambungan Rumah (SR)');
         $response->assertSee('Estimasi Pekerjaan Selesai');
-        $response->assertSee('Masuk Petugas (PIN 4 Digit)');
+        $response->assertSee('Masuk PIN');
     }
 
     public function test_guest_cannot_access_petugas_portal_or_admin_panel(): void

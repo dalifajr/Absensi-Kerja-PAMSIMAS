@@ -126,6 +126,30 @@
             <button type="submit" class="btn btn-outlined">Perbarui Kata Sandi Admin</button>
         </form>
     </section>
+
+    {{-- Zona Berbahaya: Reset Seluruh Pekerjaan --}}
+    <section class="card" style="border-color:var(--error); background:#fff8f8;">
+        <h2 class="section-title" style="color:var(--error);">Zona Berbahaya: Reset Seluruh Pekerjaan</h2>
+        <p style="font-size:14px; margin:0 0 12px; color:var(--on-surface);">
+            Aksi ini akan <strong>menghapus permanen seluruh catatan absensi, rekap HOK, dan file foto dokumentasi</strong>, serta mengembalikan status seluruh penerima manfaat ke <strong>Belum (0%)</strong>.
+            Akun Admin, Pengaturan/PIN, Daftar Petugas, dan Daftar Penerima Manfaat tetap dipertahankan.
+        </p>
+
+        <form method="POST" action="{{ route('admin.pengaturan.reset-pekerjaan') }}" onsubmit="return confirm('PERINGATAN: Seluruh catatan pekerjaan dan foto akan dihapus permanen. Lanjutkan?')">
+            @csrf
+            <div class="grid-2">
+                <div class="form-group">
+                    <label class="form-label" for="reset_password">Kata Sandi Admin Saat Ini</label>
+                    <input id="reset_password" type="password" name="current_password" class="form-control" autocomplete="current-password" required>
+                </div>
+                <div class="form-group">
+                    <label class="form-label" for="reset_confirm_text">Ketik <code>RESET</code> untuk Konfirmasi</label>
+                    <input id="reset_confirm_text" type="text" name="confirm_text" class="form-control" placeholder="Ketik RESET (huruf besar)" pattern="RESET" required>
+                </div>
+            </div>
+            <button type="submit" class="btn btn-danger">Reset Seluruh Pekerjaan Sekarang</button>
+        </form>
+    </section>
 </div>
 @endsection
 

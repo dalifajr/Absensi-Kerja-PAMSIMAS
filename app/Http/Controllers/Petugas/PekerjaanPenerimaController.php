@@ -21,6 +21,7 @@ class PekerjaanPenerimaController extends Controller
         $jenis = (string) $request->query('jenis', '');
 
         $penerimaQuery = PenerimaBantuan::query()
+            ->with(['absensiKegiatan:id,penerima_bantuan_id,tahap_pekerjaan'])
             ->withCount(['absensiKegiatan'])
             ->search($search);
 

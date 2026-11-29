@@ -9,6 +9,7 @@
         <a href="{{ route('petugas.absensi.create', ['penerima_id' => $penerima->id]) }}" class="btn btn-primary btn-sm">Input Kerja SR Ini</a>
     </div>
 
+    @php($prog = $penerima->srProgress())
     <section class="card">
         <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:10px;">
             <div>
@@ -20,6 +21,26 @@
                 <div class="muted" style="font-size:13px; margin-top:4px;">ID CPM: {{ $penerima->maskedIdCpm() }}</div>
             </div>
             <span class="badge badge-{{ $penerima->status }}">{{ $penerima->statusLabel() }}</span>
+        </div>
+
+        {{-- Progress Persentase & Checklist 6 Tahap SR --}}
+        <div class="card-tonal" style="margin-top:14px;">
+            <div style="display:flex; justify-content:space-between; align-items:baseline; gap:8px; margin-bottom:6px;">
+                <strong style="font-size:14px;">Progres Tahapan SR ({{ $prog['completed_count'] }}/{{ $prog['total'] }})</strong>
+                <strong style="font-size:1.15rem; color:{{ $prog['percent'] >= 100 ? 'var(--tertiary)' : 'var(--primary)' }};">{{ $prog['percent'] }}%</strong>
+            </div>
+            <div class="progress-track" style="margin-bottom:12px;">
+                <div class="progress-fill {{ $prog['percent'] >= 100 ? 'is-success' : '' }}" style="width: {{ $prog['percent'] }}%;"></div>
+            </div>
+            <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(150px, 1fr)); gap:6px;">
+                @foreach(\App\Models\AbsensiKegiatan::TAHAP_SR as $idx => $tahap)
+                    @php($done = in_array($tahap, $prog['completed'], true))
+                    <div style="display:flex; align-items:center; gap:6px; font-size:12px; padding:6px 8px; border-radius:8px; background:{{ $done ? 'var(--tertiary-container)' : 'var(--surface-container-lowest)' }}; color:{{ $done ? 'var(--on-tertiary-container)' : 'var(--on-surface-variant)' }}; font-weight:{{ $done ? '700' : '500' }};">
+                        <span>{{ $done ? '✓' : ($idx + 1) . '.' }}</span>
+                        <span>{{ $tahap }}</span>
+                    </div>
+                @endforeach
+            </div>
         </div>
 
         @if($penerima->tanggal_selesai)
@@ -41,8 +62,13 @@
         @else
             @foreach($penerima->absensiKegiatan as $k)
                 <article class="card">
-                    <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
-                        <strong>{{ $k->tanggal->translatedFormat('d M Y') }}</strong>
+                    <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+                        <div>
+                            <strong>{{ $k->tanggal->translatedFormat('d M Y') }}</strong>
+                            @if($k->tahap_pekerjaan)
+                                <span class="badge badge-primary" style="margin-left:6px;">{{ $k->tahap_pekerjaan }}</span>
+                            @endif
+                        </div>
                         @if($k->status_sr_hasil)
                             <span class="badge badge-{{ $k->status_sr_hasil }}">{{ ucfirst($k->status_sr_hasil) }}</span>
                         @endif

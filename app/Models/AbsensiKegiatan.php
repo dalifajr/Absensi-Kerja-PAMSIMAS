@@ -12,12 +12,30 @@ class AbsensiKegiatan extends Model
     public const JENIS_SR = 'sr';
     public const JENIS_PIPA = 'pipa';
 
+    /** @var array<int, string> */
+    public const TAHAP_PIPA = [
+        'Foto sebelum di gali',
+        'Setelah galian dan pemasangan pipa',
+        'Penimbunan pipa',
+    ];
+
+    /** @var array<int, string> */
+    public const TAHAP_SR = [
+        'Titik nol',
+        'Pemasangan klem seadel',
+        'Penggalian pipa SR',
+        'Pemasangan rangkaian SR',
+        'Pengecoran',
+        'Serah Terima',
+    ];
+
     protected $table = 'absensi_kegiatan';
 
     protected $fillable = [
         'idempotency_key',
         'tanggal',
         'jenis_pekerjaan',
+        'tahap_pekerjaan',
         'penerima_bantuan_id',
         'lokasi_titik',
         'latitude',
@@ -26,6 +44,14 @@ class AbsensiKegiatan extends Model
         'detail_kegiatan',
         'status_sr_hasil',
     ];
+
+    /**
+     * @return array<int, string>
+     */
+    public static function tahapOptions(string $jenis): array
+    {
+        return $jenis === self::JENIS_SR ? self::TAHAP_SR : self::TAHAP_PIPA;
+    }
 
     protected function casts(): array
     {

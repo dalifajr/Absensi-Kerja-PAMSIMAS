@@ -64,25 +64,37 @@
         @else
             <div class="stack">
                 @foreach($penerimaList as $p)
-                    <a href="{{ route('petugas.penerima.show', $p) }}" class="card" style="display:flex; justify-content:space-between; align-items:center; gap:12px; color:inherit;">
-                        <div style="min-width:0;">
-                            <div style="font-weight:700; font-size:15px;">
-                                @if($p->no_urut_pdf)
-                                    <span class="muted">#{{ $p->no_urut_pdf }}</span>
-                                @endif
-                                {{ $p->nama }}
+                    @php($prog = $p->srProgress())
+                    <a href="{{ route('petugas.penerima.show', $p) }}" class="card" style="display:block; color:inherit;">
+                        <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:12px;">
+                            <div style="min-width:0;">
+                                <div style="font-weight:700; font-size:15px;">
+                                    @if($p->no_urut_pdf)
+                                        <span class="muted">#{{ $p->no_urut_pdf }}</span>
+                                    @endif
+                                    {{ $p->nama }}
+                                </div>
+                                <div class="muted" style="font-size:13px;">
+                                    {{ $p->fullLokasi() }}
+                                </div>
+                                <div class="muted" style="font-size:12px; margin-top:2px;">
+                                    ID: {{ $p->maskedIdCpm() }}
+                                    @if($p->absensi_kegiatan_count > 0)
+                                        &middot; <strong>{{ $p->absensi_kegiatan_count }} laporan</strong>
+                                    @endif
+                                </div>
                             </div>
-                            <div class="muted" style="font-size:13px;">
-                                {{ $p->fullLokasi() }}
+                            <span class="badge badge-{{ $p->status }}" style="flex-shrink:0;">{{ $p->statusLabel() }}</span>
+                        </div>
+                        <div style="margin-top:10px;">
+                            <div style="display:flex; justify-content:space-between; align-items:center; font-size:12px; margin-bottom:4px;">
+                                <span class="muted">Progres Tahapan SR ({{ $prog['completed_count'] }}/{{ $prog['total'] }})</span>
+                                <strong style="color:{{ $prog['percent'] >= 100 ? 'var(--tertiary)' : 'var(--primary)' }};">{{ $prog['percent'] }}%</strong>
                             </div>
-                            <div class="muted" style="font-size:12px; margin-top:2px;">
-                                ID: {{ $p->maskedIdCpm() }}
-                                @if($p->absensi_kegiatan_count > 0)
-                                    &middot; <strong>{{ $p->absensi_kegiatan_count }} laporan</strong>
-                                @endif
+                            <div class="progress-track" style="height:7px;">
+                                <div class="progress-fill {{ $prog['percent'] >= 100 ? 'is-success' : '' }}" style="width: {{ $prog['percent'] }}%;"></div>
                             </div>
                         </div>
-                        <span class="badge badge-{{ $p->status }}" style="flex-shrink:0;">{{ $p->statusLabel() }}</span>
                     </a>
                 @endforeach
             </div>
@@ -104,8 +116,11 @@
                 @foreach($pekerjaanList as $k)
                     <article class="card">
                         <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px; flex-wrap:wrap;">
-                            <div>
+                            <div style="display:flex; flex-wrap:wrap; gap:6px;">
                                 <span class="badge {{ $k->isSr() ? 'badge-primary' : 'badge-neutral' }}">{{ $k->jenisLabel() }}</span>
+                                @if($k->tahap_pekerjaan)
+                                    <span class="badge badge-neutral">{{ $k->tahap_pekerjaan }}</span>
+                                @endif
                                 @if($k->status_sr_hasil)
                                     <span class="badge badge-{{ $k->status_sr_hasil }}">{{ ucfirst($k->status_sr_hasil) }}</span>
                                 @endif

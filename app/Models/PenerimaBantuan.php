@@ -94,4 +94,56 @@ class PenerimaBantuan extends Model
             default => 'Belum',
         };
     }
+
+    /**
+     * Daftar tahap SR unik yang sudah tercatat pada penerima manfaat ini.
+     * Banyak foto atau input berulang pada tahap sama tetap dihitung 1 tahap unik.
+     *
+     * @return array<int, string>
+     */
+    public function completedSrTahap(): array
+    {
+        $validStages = AbsensiKegiatan::TAHAP_SR;
+
+        if ($this->relationLoaded('absensiKegiatan')) {
+            $recorded = $this->absensiKegiatan
+                ->pluck('tahap_pekerjaan')
+                ->filter(fn ($t) => is_string($t) && in_array($t, $validStages, true))
+                ->unique()
+                ->values()
+                ->all();
+        } else {
+            $recorded = $this->absensiKegiatan()
+                ->whereNotNull('tahap_pekerjaan')
+                ->whereIn('tahap_pekerjaan', $validStages)
+                ->distinct()
+                ->pluck('tahap_pekerjaan')
+                ->all();
+        }
+
+        // Urutkan sesuai urutan baku TAHAP_SR
+        return array_values(array_filter(
+            $validStages,
+            fn (string $stage) => in_array($stage, $recorded, true)
+        ));
+    }
+
+    /**
+     * Ringkasan persentase progress 6 tahap SR untuk penerima manfaat ini.
+     *
+     * @return array{completed: array<int, string>, completed_count: int, total: int, percent: int}
+     */
+    public function srProgress(): array
+    {
+        $total = count(AbsensiKegiatan::TAHAP_SR);
+        $completed = $this->completedSrTahap();
+        $count = count($completed);
+
+        return [
+            'completed' => $completed,
+            'completed_count' => $count,
+            'total' => $total,
+            'percent' => $total > 0 ? (int) round(($count / $total) * 100) : 0,
+        ];
+    }
 }

@@ -26,27 +26,38 @@ class AbsensiController extends Controller
             ->get();
 
         $penerimaList = PenerimaBantuan::query()
+            ->with(['absensiKegiatan:id,penerima_bantuan_id,tahap_pekerjaan'])
             ->orderByRaw("CASE status WHEN 'progres' THEN 0 WHEN 'belum' THEN 1 ELSE 2 END")
             ->orderBy('no_urut_pdf')
             ->orderBy('nama')
             ->get(['id', 'no_urut_pdf', 'id_cpm', 'nama', 'desa', 'kecamatan', 'lokasi_titik', 'status']);
 
-        $penerimaPayload = $penerimaList->map(fn (PenerimaBantuan $p) => [
-            'id' => $p->id,
-            'no_urut' => $p->no_urut_pdf,
-            'masked_id' => $p->maskedIdCpm(),
-            'nama' => $p->nama,
-            'desa' => $p->desa,
-            'kecamatan' => $p->kecamatan,
-            'lokasi_titik' => $p->lokasi_titik ?? '',
-            'status' => $p->status,
-            'status_label' => $p->statusLabel(),
-        ])->values()->all();
+        $penerimaPayload = $penerimaList->map(function (PenerimaBantuan $p) {
+            $prog = $p->srProgress();
+
+            return [
+                'id' => $p->id,
+                'no_urut' => $p->no_urut_pdf,
+                'masked_id' => $p->maskedIdCpm(),
+                'nama' => $p->nama,
+                'desa' => $p->desa,
+                'kecamatan' => $p->kecamatan,
+                'lokasi_titik' => $p->lokasi_titik ?? '',
+                'status' => $p->status,
+                'status_label' => $p->statusLabel(),
+                'completed_tahap' => $prog['completed'],
+                'progress_count' => $prog['completed_count'],
+                'progress_total' => $prog['total'],
+                'progress_percent' => $prog['percent'],
+            ];
+        })->values()->all();
 
         return view('petugas.absensi.create', [
             'setting' => $setting,
             'petugasList' => $petugasList,
             'penerimaPayload' => $penerimaPayload,
+            'tahapSrOptions' => AbsensiKegiatan::TAHAP_SR,
+            'tahapPipaOptions' => AbsensiKegiatan::TAHAP_PIPA,
             'preselectedPenerimaId' => $request->integer('penerima_id') ?: null,
             'idempotencyKey' => (string) Str::uuid(),
         ]);
@@ -54,27 +65,32 @@ class AbsensiController extends Controller
 
     public function store(Request $request): JsonResponse|RedirectResponse
     {
+        $jenisInput = (string) $request->input('jenis_pekerjaan', 'sr');
+        $allowedTahap = AbsensiKegiatan::tahapOptions($jenisInput);
+
         $validated = $request->validate([
             'idempotency_key' => ['required', 'string', 'max:64'],
             'tanggal' => ['required', 'date'],
             'petugas_ids' => ['required', 'array', 'min:1'],
             'petugas_ids.*' => ['integer', 'exists:petugas,id'],
             'jenis_pekerjaan' => ['required', 'in:sr,pipa'],
+            'tahap_pekerjaan' => ['required', 'string', 'in:' . implode(',', $allowedTahap)],
             'penerima_bantuan_id' => ['required_if:jenis_pekerjaan,sr', 'nullable', 'integer', 'exists:penerima_bantuan,id'],
             'status_sr_hasil' => ['required_if:jenis_pekerjaan,sr', 'nullable', 'in:progres,selesai'],
             'lokasi_titik' => ['nullable', 'string', 'max:255'],
             'latitude' => ['nullable', 'numeric', 'between:-90,90'],
             'longitude' => ['nullable', 'numeric', 'between:-180,180'],
             'panjang_pipa_meter' => ['nullable', 'numeric', 'min:0', 'max:100000'],
-            'detail_kegiatan' => ['required', 'string', 'max:2000'],
+            'detail_kegiatan' => ['nullable', 'string', 'max:2000'],
             'photos' => ['nullable', 'array', 'max:20'],
             'photos.*' => ['image', 'mimes:jpeg,jpg,png,webp', 'max:8192'],
         ], [
             'petugas_ids.required' => 'Pilih minimal satu petugas yang hadir.',
             'petugas_ids.min' => 'Pilih minimal satu petugas yang hadir.',
+            'tahap_pekerjaan.required' => 'Pilih detail/tahap pekerjaan terlebih dahulu.',
+            'tahap_pekerjaan.in' => 'Pilihan detail pekerjaan tidak sesuai dengan jenis pekerjaan.',
             'penerima_bantuan_id.required_if' => 'Pilih nama penerima manfaat untuk pekerjaan Pemasangan SR.',
             'status_sr_hasil.required_if' => 'Pilih status hasil pemasangan SR (Progres atau Selesai).',
-            'detail_kegiatan.required' => 'Detail kegiatan lapangan wajib diisi.',
             'photos.*.image' => 'Setiap file dokumentasi harus berupa gambar.',
             'photos.*.max' => 'Ukuran maksimal per foto adalah 8 MB.',
         ]);
@@ -97,10 +113,16 @@ class AbsensiController extends Controller
                 ? trim($validated['lokasi_titik'])
                 : ($setting->desa_default . ', ' . $setting->kecamatan_default);
 
+            $detailText = trim((string) ($validated['detail_kegiatan'] ?? ''));
+            if ($detailText === '') {
+                $detailText = $validated['tahap_pekerjaan'];
+            }
+
             $kegiatan = AbsensiKegiatan::query()->create([
                 'idempotency_key' => $validated['idempotency_key'],
                 'tanggal' => $validated['tanggal'],
                 'jenis_pekerjaan' => $validated['jenis_pekerjaan'],
+                'tahap_pekerjaan' => $validated['tahap_pekerjaan'],
                 'penerima_bantuan_id' => $validated['jenis_pekerjaan'] === AbsensiKegiatan::JENIS_SR
                     ? $validated['penerima_bantuan_id']
                     : null,
@@ -110,7 +132,7 @@ class AbsensiController extends Controller
                 'panjang_pipa_meter' => $validated['jenis_pekerjaan'] === AbsensiKegiatan::JENIS_PIPA
                     ? ($validated['panjang_pipa_meter'] ?? null)
                     : null,
-                'detail_kegiatan' => trim($validated['detail_kegiatan']),
+                'detail_kegiatan' => $detailText,
                 'status_sr_hasil' => $validated['jenis_pekerjaan'] === AbsensiKegiatan::JENIS_SR
                     ? $validated['status_sr_hasil']
                     : null,

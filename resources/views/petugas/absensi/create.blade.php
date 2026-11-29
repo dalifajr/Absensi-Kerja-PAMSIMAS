@@ -168,6 +168,18 @@
             {{-- Input hidden lokasi gabungan --}}
             <input type="hidden" name="lokasi_titik" id="lokasiTitikFinal" value="">
 
+            {{-- Dropdown Pilihan Detail / Tahap Pekerjaan --}}
+            <div class="card">
+                <div class="form-group" style="margin-bottom:0;">
+                    <label class="form-label" for="tahapPekerjaanSelect">Detail / Tahap Pekerjaan</label>
+                    <select id="tahapPekerjaanSelect" name="tahap_pekerjaan" class="form-select" required></select>
+                    <div class="form-help" id="tahapPekerjaanHelp">
+                        Anda dapat mengunggah lebih dari 1 foto pada tahap ini; persentase progres dihitung per tahap unik (6 tahap SR).
+                    </div>
+                </div>
+                <div id="srStageProgressInfo" class="card-tonal" style="display:none; margin-top:10px; font-size:13px;"></div>
+            </div>
+
             {{-- Kartu Upload Foto & Auto-Watermark --}}
             <div class="card">
                 <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px; flex-wrap:wrap;">
@@ -218,11 +230,11 @@
                 </p>
             </div>
 
-            {{-- Detail Kegiatan --}}
+            {{-- Catatan Tambahan (Opsional) --}}
             <div class="card">
                 <div class="form-group" style="margin-bottom:0;">
-                    <label class="form-label" for="detailKegiatanInput">Detail Kegiatan Lapangan</label>
-                    <textarea id="detailKegiatanInput" name="detail_kegiatan" class="form-textarea" placeholder="Contoh: Penggalian jalur pipa dinas, pemasangan clamp saddle, box meteran air, dan uji aliran..." required></textarea>
+                    <label class="form-label" for="detailKegiatanInput">Catatan Tambahan Lapangan (Opsional)</label>
+                    <textarea id="detailKegiatanInput" name="detail_kegiatan" class="form-textarea" placeholder="Tambahkan catatan khusus jika ada (boleh dikosongkan karena detail pekerjaan sudah dipilih di dropdown atas)..."></textarea>
                 </div>
             </div>
 
@@ -265,16 +277,20 @@
 <script>
 (function () {
     const PENERIMA_DATA = @json($penerimaPayload);
+    const TAHAP_SR_OPTIONS = @json($tahapSrOptions);
+    const TAHAP_PIPA_OPTIONS = @json($tahapPipaOptions);
+    const GEOCODE_URL = @json(route('petugas.geocode.reverse'));
     const DESA_DEFAULT = @json($setting->desa_default);
     const KEC_DEFAULT = @json($setting->kecamatan_default);
     const PRESELECTED_ID = @json($preselectedPenerimaId);
-    const DRAFT_KEY = 'hamp_absensi_draft_v1';
+    const DRAFT_KEY = 'hamp_absensi_draft_v2';
 
     let currentStep = 1;
     let statusFilter = 'all';
     let selectedPenerima = null;
     let processedPhotos = []; // [{ file, previewUrl, sizeKb }]
     let gpsCoords = { lat: null, lng: null };
+    let gpsAddress = '';
     let isProcessingPhotos = false;
     let isSubmitting = false;
 
@@ -368,7 +384,8 @@
         document.getElementById('selectedPenerimaId').value = item.id;
         document.getElementById('selectedPenerimaBox').style.display = 'block';
         document.getElementById('selectedPenerimaName').textContent = (item.no_urut ? `#${item.no_urut} ` : '') + item.nama;
-        document.getElementById('selectedPenerimaMeta').textContent = `ID: ${item.masked_id} | Status saat ini: ${item.status_label}`;
+        document.getElementById('selectedPenerimaMeta').textContent =
+            `ID: ${item.masked_id} | Status: ${item.status_label} | Progres: ${item.progress_percent}% (${item.progress_count}/${item.progress_total} tahap)`;
 
         const srLokasi = document.getElementById('srLokasiInput');
         if (!keepExistingLokasi || isSwitching) {
@@ -407,9 +424,9 @@
             btn.style.justifyContent = 'space-between';
 
             btn.innerHTML = `
-                <div style="min-width:0;">
+                <div style="min-width:0; flex:1;">
                     <div style="font-weight:700; font-size:15px;">${item.no_urut ? '#' + item.no_urut + ' ' : ''}${escapeHtml(item.nama)}</div>
-                    <div class="muted" style="font-size:12px;">${escapeHtml(item.lokasi_titik || ('Desa ' + item.desa))} &middot; ${escapeHtml(item.masked_id)}</div>
+                    <div class="muted" style="font-size:12px;">${escapeHtml(item.lokasi_titik || ('Desa ' + item.desa))} &middot; Progres <strong>${item.progress_percent}%</strong> (${item.progress_count}/${item.progress_total})</div>
                 </div>
                 <span class="badge badge-${item.status}" style="flex-shrink:0;">${escapeHtml(item.status_label)}</span>
             `;
@@ -436,21 +453,100 @@
         });
     });
 
-    // GPS Geolocation (Non-blocking)
+    // Dropdown Tahap Pekerjaan Dinamis (SR vs Jalur Pipa)
+    const tahapSelect = document.getElementById('tahapPekerjaanSelect');
+    const srStageInfo = document.getElementById('srStageProgressInfo');
+
+    function populateTahapOptions(preferredValue = '') {
+        const jenis = getJenis();
+        const options = jenis === 'sr' ? TAHAP_SR_OPTIONS : TAHAP_PIPA_OPTIONS;
+        const completed = jenis === 'sr' && selectedPenerima ? (selectedPenerima.completed_tahap || []) : [];
+
+        tahapSelect.innerHTML = '';
+        let defaultVal = preferredValue && options.includes(preferredValue) ? preferredValue : '';
+
+        // Untuk SR, otomatis pilih tahap pertama yang belum dikerjakan bila belum dipilih
+        if (!defaultVal && jenis === 'sr') {
+            defaultVal = options.find((opt) => !completed.includes(opt)) || options[options.length - 1];
+        } else if (!defaultVal) {
+            defaultVal = options[0];
+        }
+
+        options.forEach((opt, i) => {
+            const o = document.createElement('option');
+            o.value = opt;
+            const isDone = completed.includes(opt);
+            o.textContent = `${i + 1}. ${opt}${isDone ? ' (Sudah ada)' : ''}`;
+            if (opt === defaultVal) o.selected = true;
+            tahapSelect.appendChild(o);
+        });
+
+        if (jenis === 'sr' && selectedPenerima) {
+            srStageInfo.style.display = 'block';
+            const doneList = completed.length > 0 ? completed.join(', ') : 'Belum ada tahap tercatat';
+            srStageInfo.innerHTML =
+                `<strong>Progres ${escapeHtml(selectedPenerima.nama)}: ${selectedPenerima.progress_percent}% (${selectedPenerima.progress_count}/${selectedPenerima.progress_total} tahap)</strong>` +
+                `<div class="muted" style="margin-top:2px;">Sudah tercatat: ${escapeHtml(doneList)}</div>`;
+        } else {
+            srStageInfo.style.display = 'none';
+        }
+
+        syncStatusFromTahap();
+    }
+
+    function syncStatusFromTahap() {
+        if (getJenis() !== 'sr') return;
+        const val = tahapSelect?.value || '';
+        const targetStatus = val === 'Serah Terima' ? 'selesai' : 'progres';
+        const radio = document.querySelector(`input[name="status_sr_hasil"][value="${targetStatus}"]`);
+        if (radio) {
+            radio.checked = true;
+            document.querySelectorAll('.status-sr-card').forEach((c) => {
+                c.classList.toggle('is-selected', c.querySelector('input').checked);
+            });
+        }
+    }
+
+    tahapSelect?.addEventListener('change', () => {
+        syncStatusFromTahap();
+        updateConfirmationBox();
+        updateWatermarkPreviewInfo();
+        saveDraft();
+    });
+
+    // GPS Geolocation + Reverse Geocoding Alamat Otomatis (Non-blocking)
+    async function reverseGeocode(lat, lng) {
+        const statusEl = document.getElementById('gpsStatusText');
+        try {
+            const resp = await fetch(`${GEOCODE_URL}?lat=${encodeURIComponent(lat)}&lng=${encodeURIComponent(lng)}`, {
+                headers: { 'Accept': 'application/json' },
+            });
+            const data = await resp.json().catch(() => ({}));
+            if (resp.ok && data.ok && data.address) {
+                gpsAddress = data.address;
+                statusEl.innerHTML = `<strong>GPS &amp; Alamat Aktif:</strong> ${escapeHtml(gpsAddress)} <span class="muted">(${lat.toFixed(5)}, ${lng.toFixed(5)})</span>`;
+                updateWatermarkPreviewInfo();
+                return;
+            }
+        } catch (_) {}
+        statusEl.innerHTML = `<strong>GPS Aktif:</strong> ${lat.toFixed(5)}, ${lng.toFixed(5)} <span class="muted">(alamat jalan otomatis tidak terjangkau, memakai lokasi teks)</span>`;
+    }
+
     function fetchGps() {
         const statusEl = document.getElementById('gpsStatusText');
         if (!navigator.geolocation) {
             statusEl.textContent = 'Perangkat tidak mendukung GPS. Watermark tetap menampilkan lokasi teks & waktu.';
             return;
         }
-        statusEl.textContent = 'Mengambil koordinat GPS...';
+        statusEl.textContent = 'Mengambil koordinat GPS & nama jalan otomatis...';
         navigator.geolocation.getCurrentPosition(
             (pos) => {
                 gpsCoords.lat = pos.coords.latitude;
                 gpsCoords.lng = pos.coords.longitude;
                 document.getElementById('latInput').value = gpsCoords.lat.toFixed(7);
                 document.getElementById('lngInput').value = gpsCoords.lng.toFixed(7);
-                statusEl.innerHTML = `<strong>GPS Aktif:</strong> ${gpsCoords.lat.toFixed(5)}, ${gpsCoords.lng.toFixed(5)}`;
+                statusEl.innerHTML = `<strong>GPS Aktif:</strong> ${gpsCoords.lat.toFixed(5)}, ${gpsCoords.lng.toFixed(5)} &middot; Mencari nama jalan...`;
+                reverseGeocode(gpsCoords.lat, gpsCoords.lng);
             },
             () => {
                 statusEl.textContent = 'GPS belum diizinkan/aktif. Watermark tetap berjalan dengan lokasi teks & waktu.';
@@ -478,11 +574,15 @@
         if (!el) return;
         const jenis = getJenis();
         const lok = getCurrentLokasiText();
-        const fullLok = [lok, `Desa ${DESA_DEFAULT}`, `Kec. ${KEC_DEFAULT}`].filter(Boolean).join(', ');
-        if (jenis === 'pipa' && !lok) {
-            el.innerHTML = `<strong>Tips Watermark Pipa:</strong> Isi kolom <em>Lokasi / Segmen Jalur Pipa</em> di atas sebelum memotret agar nama segmen tercetak pada foto. Saat ini: <strong>${escapeHtml(fullLok)}</strong>.`;
+        const tahap = tahapSelect?.value || '';
+        const fullLok = gpsAddress
+            ? (lok && !gpsAddress.toLowerCase().includes(lok.toLowerCase()) ? `${lok}, ${gpsAddress}` : gpsAddress)
+            : [lok, `Desa ${DESA_DEFAULT}`, `Kec. ${KEC_DEFAULT}`].filter(Boolean).join(', ');
+        const tahapLabel = tahap ? ` &middot; Tahap: <strong>${escapeHtml(tahap)}</strong>` : '';
+        if (jenis === 'pipa' && !lok && !gpsAddress) {
+            el.innerHTML = `<strong>Tips Watermark Pipa:</strong> Isi kolom <em>Lokasi / Segmen Jalur Pipa</em> di atas atau aktifkan GPS sebelum memotret. Saat ini: <strong>${escapeHtml(fullLok)}</strong>${tahapLabel}.`;
         } else {
-            el.innerHTML = `<strong>Lokasi pada Watermark Foto:</strong> ${escapeHtml(fullLok)}`;
+            el.innerHTML = `<strong>Alamat pada Watermark Foto:</strong> ${escapeHtml(fullLok)}${tahapLabel}`;
         }
     }
 
@@ -496,8 +596,10 @@
         try {
             const meta = {
                 jenisPekerjaan: getJenis(),
+                tahapPekerjaan: tahapSelect?.value || '',
                 namaPenerima: selectedPenerima?.nama || '',
                 lokasiTitik: getCurrentLokasiText(),
+                gpsAddress: gpsAddress || '',
                 desaDefault: DESA_DEFAULT,
                 kecamatanDefault: KEC_DEFAULT,
                 latitude: gpsCoords.lat,
@@ -576,12 +678,12 @@
         const lokasi = getCurrentLokasiText() || `Desa ${DESA_DEFAULT}, Kec. ${KEC_DEFAULT}`;
 
         let html = `<div><strong>Tanggal:</strong> ${escapeHtml(tgl)}</div>`;
-        html += `<div><strong>Pekerjaan:</strong> ${jenis === 'sr' ? 'Pemasangan SR' : 'Pemasangan Jalur Pipa'}</div>`;
+        html += `<div><strong>Pekerjaan:</strong> ${jenis === 'sr' ? 'Pemasangan SR' : 'Pemasangan Jalur Pipa'} (${escapeHtml(tahapSelect?.value || '-')})</div>`;
         if (jenis === 'sr' && selectedPenerima) {
             const st = document.querySelector('input[name="status_sr_hasil"]:checked')?.value === 'selesai' ? 'Selesai' : 'Progres';
             html += `<div><strong>Penerima:</strong> ${escapeHtml(selectedPenerima.nama)} (${st})</div>`;
         }
-        html += `<div><strong>Lokasi:</strong> ${escapeHtml(lokasi)}</div>`;
+        html += `<div><strong>Lokasi:</strong> ${escapeHtml(gpsAddress || lokasi)}</div>`;
         html += `<div style="margin-top:6px;"><strong>Hadir (${checked.length}):</strong> ${escapeHtml(checked.map(c => c.name).join(', '))}</div>`;
         if (unchecked.length > 0) {
             html += `<div style="margin-top:4px; color:#8a4b00;"><strong>Tidak Hadir (${unchecked.length}):</strong> ${escapeHtml(unchecked.map(u => u.name).join(', '))}</div>`;
@@ -618,6 +720,7 @@
         }
         if (step === 3) {
             document.getElementById('pipaFieldsCard').style.display = jenis === 'pipa' ? 'block' : 'none';
+            populateTahapOptions(tahapSelect?.value || '');
             fetchGps();
             updateWatermarkPreviewInfo();
             renderPhotoPreviews();
@@ -664,16 +767,18 @@
             showError('Tunggu hingga proses kompresi & watermark foto selesai.');
             return;
         }
-        const detail = document.getElementById('detailKegiatanInput').value.trim();
-        if (!detail) {
-            showError('Detail kegiatan lapangan wajib diisi sebelum menyimpan.');
-            document.getElementById('detailKegiatanInput').focus();
+        if (!tahapSelect?.value) {
+            showError('Pilih detail/tahap pekerjaan terlebih dahulu.');
+            tahapSelect?.focus();
             return;
         }
 
         isSubmitting = true;
         submitBtn.disabled = true;
-        document.getElementById('lokasiTitikFinal').value = getCurrentLokasiText();
+        const manualLok = getCurrentLokasiText();
+        document.getElementById('lokasiTitikFinal').value = gpsAddress
+            ? (manualLok && !gpsAddress.toLowerCase().includes(manualLok.toLowerCase()) ? `${manualLok}, ${gpsAddress}` : gpsAddress)
+            : manualLok;
         showError('');
 
         const overlay = document.getElementById('uploadOverlay');

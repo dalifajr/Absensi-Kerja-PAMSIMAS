@@ -12,6 +12,8 @@ use App\Services\ProjectMetricsService;
 use Database\Seeders\DatabaseSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Tests\TestCase;
@@ -41,6 +43,7 @@ class AbsensiAndHokWorkflowTest extends TestCase
             'tanggal' => '2026-11-20',
             'petugas_ids' => $petugasIds,
             'jenis_pekerjaan' => 'sr',
+            'tahap_pekerjaan' => 'Titik nol',
             'penerima_bantuan_id' => $penerima->id,
             'status_sr_hasil' => 'selesai',
             'lokasi_titik' => 'Dusun II RT 04',
@@ -75,20 +78,45 @@ class AbsensiAndHokWorkflowTest extends TestCase
         $dupResponse->assertOk()->assertJsonPath('ok', true);
         $this->assertSame(1, AbsensiKegiatan::query()->count());
 
-        // Jika status SR diubah kembali ke progres, tanggal_selesai ikut dikosongkan
+        // Jika status SR diubah kembali ke progres (masih di tahap sama 'Titik nol' + 3 foto),
+        // tanggal_selesai ikut dikosongkan dan persentase tetap 1/6 (17%), tidak naik karena tahap sama!
         $this->postJson('/petugas/absensi', [
             'idempotency_key' => (string) Str::uuid(),
             'tanggal' => '2026-11-21',
             'petugas_ids' => $petugasIds,
             'jenis_pekerjaan' => 'sr',
+            'tahap_pekerjaan' => 'Titik nol',
             'penerima_bantuan_id' => $penerima->id,
             'status_sr_hasil' => 'progres',
-            'detail_kegiatan' => 'Perbaikan sambungan meteran.',
+            'photos' => [
+                UploadedFile::fake()->image('foto3.jpg', 800, 600),
+                UploadedFile::fake()->image('foto4.jpg', 800, 600),
+                UploadedFile::fake()->image('foto5.jpg', 800, 600),
+            ],
         ])->assertOk();
 
         $penerima->refresh();
         $this->assertSame('progres', $penerima->status);
         $this->assertNull($penerima->tanggal_selesai);
+        $this->assertSame(17, $penerima->srProgress()['percent']);
+        $this->assertSame(1, $penerima->srProgress()['completed_count']);
+
+        // Tambah 2 tahap berbeda -> menjadi 3/6 = 50%
+        foreach (['Pemasangan klem seadel', 'Penggalian pipa SR'] as $tahap) {
+            $this->postJson('/petugas/absensi', [
+                'idempotency_key' => (string) Str::uuid(),
+                'tanggal' => '2026-11-22',
+                'petugas_ids' => $petugasIds,
+                'jenis_pekerjaan' => 'sr',
+                'tahap_pekerjaan' => $tahap,
+                'penerima_bantuan_id' => $penerima->id,
+                'status_sr_hasil' => 'progres',
+            ])->assertOk();
+        }
+
+        $penerima->refresh();
+        $this->assertSame(50, $penerima->srProgress()['percent']);
+        $this->assertSame(3, $penerima->srProgress()['completed_count']);
 
         // Setelah logout PIN, tamu publik TIDAK boleh mengakses foto /media/{path}
         $this->post('/petugas/logout')->assertRedirect('/');
@@ -111,6 +139,7 @@ class AbsensiAndHokWorkflowTest extends TestCase
             'tanggal' => '2026-11-10',
             'petugas_ids' => [$tukang->id, $pekerja->id],
             'jenis_pekerjaan' => 'sr',
+            'tahap_pekerjaan' => 'Serah Terima',
             'penerima_bantuan_id' => $p1->id,
             'status_sr_hasil' => 'selesai',
             'detail_kegiatan' => 'SR pertama pagi.',
@@ -121,6 +150,7 @@ class AbsensiAndHokWorkflowTest extends TestCase
             'tanggal' => '2026-11-10',
             'petugas_ids' => [$tukang->id, $pekerja->id],
             'jenis_pekerjaan' => 'pipa',
+            'tahap_pekerjaan' => 'Penimbunan pipa',
             'panjang_pipa_meter' => 85.5,
             'detail_kegiatan' => 'Pasang pipa sore.',
         ])->assertOk();
@@ -131,6 +161,7 @@ class AbsensiAndHokWorkflowTest extends TestCase
             'tanggal' => '2026-11-12',
             'petugas_ids' => [$tukang->id, $pekerja->id],
             'jenis_pekerjaan' => 'sr',
+            'tahap_pekerjaan' => 'Serah Terima',
             'penerima_bantuan_id' => $p2->id,
             'status_sr_hasil' => 'selesai',
             'detail_kegiatan' => 'SR kedua selesai.',
@@ -187,5 +218,72 @@ class AbsensiAndHokWorkflowTest extends TestCase
         $this->get('/admin/rekap-hok?start_date=2026-11-01&end_date=2026-11-30')->assertOk();
         $this->get('/admin/rekap-hok/export?start_date=2026-11-01&end_date=2026-11-30')->assertOk();
         $this->get('/admin/penerima/export')->assertOk();
+    }
+
+    public function test_reverse_geocode_returns_street_address_and_admin_can_reset_all_work(): void
+    {
+        Storage::fake('local');
+
+        Http::fake([
+            'nominatim.openstreetmap.org/*' => Http::response([
+                'address' => [
+                    'road' => 'Jl. Poros Tanjung Makmur',
+                    'village' => 'Tanjung Makmur',
+                    'municipality' => 'Sinar Peninjauan',
+                    'county' => 'Kabupaten Ogan Komering Ulu',
+                    'state' => 'Sumatera Selatan',
+                    'postcode' => '32192',
+                ],
+            ], 200),
+        ]);
+
+        $admin = User::query()->firstOrFail();
+        $admin->update(['password' => Hash::make('AdminResetPass1!')]);
+        $this->actingAs($admin);
+
+        // Uji endpoint reverse geocoding GPS
+        $geoResp = $this->getJson('/petugas/geocode/reverse?lat=-4.12345&lng=104.23456');
+        $geoResp->assertOk()
+            ->assertJsonPath('ok', true)
+            ->assertJsonPath('road', 'Jl. Poros Tanjung Makmur');
+        $this->assertStringContainsString('Jl. Poros Tanjung Makmur', (string) $geoResp->json('address'));
+
+        // Buat 1 data pekerjaan SR + foto
+        $petugas = Petugas::query()->firstOrFail();
+        $penerima = PenerimaBantuan::query()->firstOrFail();
+
+        $this->postJson('/petugas/absensi', [
+            'idempotency_key' => (string) Str::uuid(),
+            'tanggal' => '2026-11-25',
+            'petugas_ids' => [$petugas->id],
+            'jenis_pekerjaan' => 'sr',
+            'tahap_pekerjaan' => 'Serah Terima',
+            'penerima_bantuan_id' => $penerima->id,
+            'status_sr_hasil' => 'selesai',
+            'photos' => [UploadedFile::fake()->image('sr.jpg', 640, 480)],
+        ])->assertOk();
+
+        $this->assertSame(1, AbsensiKegiatan::query()->count());
+        $this->assertSame(1, FotoKegiatan::query()->count());
+        $this->assertSame('selesai', $penerima->fresh()->status);
+
+        // Reset ditolak bila konfirmasi bukan 'RESET'
+        $this->post('/admin/pengaturan/reset-pekerjaan', [
+            'current_password' => 'AdminResetPass1!',
+            'confirm_text' => 'salah',
+        ])->assertSessionHasErrors('confirm_text');
+        $this->assertSame(1, AbsensiKegiatan::query()->count());
+
+        // Reset berhasil bila password benar & ketik 'RESET'
+        $this->post('/admin/pengaturan/reset-pekerjaan', [
+            'current_password' => 'AdminResetPass1!',
+            'confirm_text' => 'RESET',
+        ])->assertRedirect('/admin/pengaturan');
+
+        $this->assertSame(0, AbsensiKegiatan::query()->count());
+        $this->assertSame(0, FotoKegiatan::query()->count());
+        $this->assertSame(86, PenerimaBantuan::query()->count());
+        $this->assertSame('belum', $penerima->fresh()->status);
+        $this->assertNull($penerima->fresh()->tanggal_selesai);
     }
 }

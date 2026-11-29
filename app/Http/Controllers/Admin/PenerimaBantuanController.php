@@ -19,6 +19,7 @@ class PenerimaBantuanController extends Controller
         $status = (string) $request->query('status', '');
 
         $query = PenerimaBantuan::query()
+            ->with(['absensiKegiatan:id,penerima_bantuan_id,tahap_pekerjaan'])
             ->withCount('absensiKegiatan')
             ->search($search);
 
@@ -259,6 +260,8 @@ class PenerimaBantuanController extends Controller
                 'Desa',
                 'Kecamatan',
                 'Status SR',
+                'Progress SR (%)',
+                'Tahap Selesai',
                 'Tanggal Selesai',
                 'Jumlah Laporan',
                 'Jumlah Foto',
@@ -266,6 +269,7 @@ class PenerimaBantuanController extends Controller
 
             foreach ($rows as $i => $item) {
                 $totalFoto = $item->absensiKegiatan->sum('foto_kegiatan_count');
+                $prog = $item->srProgress();
                 fputcsv($out, [
                     $i + 1,
                     $item->no_urut_pdf ?? '-',
@@ -275,6 +279,8 @@ class PenerimaBantuanController extends Controller
                     $item->desa,
                     $item->kecamatan,
                     $item->statusLabel(),
+                    $prog['percent'] . '%',
+                    $prog['completed_count'] . '/' . $prog['total'] . (count($prog['completed']) ? ' (' . implode(', ', $prog['completed']) . ')' : ''),
                     $item->tanggal_selesai?->toDateString() ?? '-',
                     $item->absensi_kegiatan_count,
                     $totalFoto,

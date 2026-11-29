@@ -3,12 +3,17 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Models\AbsensiKegiatan;
+use App\Models\AbsensiPetugas;
+use App\Models\FotoKegiatan;
 use App\Models\PenerimaBantuan;
 use App\Models\ProjectSetting;
 use App\Services\ProjectMetricsService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\View\View;
 
 class ProjectSettingController extends Controller
@@ -110,5 +115,45 @@ class ProjectSettingController extends Controller
         return redirect()
             ->route('admin.pengaturan.edit')
             ->with('success', 'Kata sandi akun Admin berhasil diperbarui.');
+    }
+
+    public function resetAllPekerjaan(Request $request): RedirectResponse
+    {
+        $request->validate([
+            'current_password' => ['required', 'current_password'],
+            'confirm_text' => ['required', 'in:RESET'],
+        ], [
+            'current_password.required' => 'Kata sandi Admin wajib diisi untuk konfirmasi reset.',
+            'current_password.current_password' => 'Kata sandi Admin tidak sesuai.',
+            'confirm_text.required' => 'Ketik RESET untuk mengonfirmasi penghapusan seluruh pekerjaan.',
+            'confirm_text.in' => 'Teks konfirmasi harus persis bertuliskan RESET (huruf besar).',
+        ]);
+
+        // Hapus seluruh file foto fisik pada disk private & public
+        $fotoPaths = FotoKegiatan::query()->pluck('file_path')->all();
+        foreach ($fotoPaths as $path) {
+            Storage::disk('local')->delete($path);
+            Storage::disk('public')->delete($path);
+        }
+        Storage::disk('local')->deleteDirectory('kegiatan');
+        Storage::disk('public')->deleteDirectory('kegiatan');
+
+        $deletedCount = 0;
+
+        DB::transaction(function () use (&$deletedCount) {
+            $deletedCount = AbsensiKegiatan::query()->count();
+            FotoKegiatan::query()->delete();
+            AbsensiPetugas::query()->delete();
+            AbsensiKegiatan::query()->delete();
+
+            PenerimaBantuan::query()->update([
+                'status' => PenerimaBantuan::STATUS_BELUM,
+                'tanggal_selesai' => null,
+            ]);
+        });
+
+        return redirect()
+            ->route('admin.pengaturan.edit')
+            ->with('success', "Reset selesai: {$deletedCount} catatan pekerjaan beserta seluruh foto dihapus, dan status seluruh penerima manfaat dikembalikan ke Belum.");
     }
 }

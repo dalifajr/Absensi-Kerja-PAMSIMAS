@@ -4,41 +4,6 @@
 
 @section('content')
 <div class="stack">
-    {{-- Kartu Hero Ringkasan Publik --}}
-    <section class="card-primary-tonal">
-        <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:12px; flex-wrap:wrap;">
-            <div>
-                <div style="font-size:12px; font-weight:700; text-transform:uppercase; letter-spacing:0.04em; opacity:0.85;">
-                    Dashboard Monitoring Proyek
-                </div>
-                <h1 class="page-title" style="color:var(--on-primary-container); margin-top:4px;">
-                    {{ $metrics['setting']->nama_proyek }}
-                </h1>
-                <p style="margin:4px 0 0; font-size:14px; opacity:0.9;">
-                    Desa {{ $metrics['setting']->desa_default }}, Kec. {{ $metrics['setting']->kecamatan_default }}
-                </p>
-            </div>
-            @php
-                $badgeClass = match($metrics['status_jadwal']) {
-                    'selesai', 'lebih_cepat' => 'badge-selesai',
-                    'perlu_percepatan' => 'badge-danger',
-                    'sesuai_jadwal' => 'badge-primary',
-                    default => 'badge-neutral',
-                };
-            @endphp
-            <span class="badge {{ $badgeClass }}">{{ $metrics['status_jadwal_label'] }}</span>
-        </div>
-
-        <div style="margin-top:16px; display:flex; flex-wrap:wrap; gap:10px;">
-            <a href="{{ route('petugas.login') }}" class="btn btn-primary btn-pill">
-                Masuk Petugas (PIN 4 Digit)
-            </a>
-            <a href="{{ route('admin.login') }}" class="btn btn-outlined btn-pill" style="background:rgba(255,255,255,0.85);">
-                Login Admin
-            </a>
-        </div>
-    </section>
-
     {{-- Progress Utama Sambungan Rumah (SR) --}}
     <section class="card">
         <div style="display:flex; justify-content:space-between; align-items:baseline; gap:8px; margin-bottom:8px;">
@@ -77,7 +42,18 @@
     {{-- Estimasi Pekerjaan Selesai & Realisasi Jalur Pipa --}}
     <div class="grid-2">
         <section class="card">
-            <h2 class="section-title">Estimasi Pekerjaan Selesai</h2>
+            @php
+                $badgeClass = match($metrics['status_jadwal']) {
+                    'selesai', 'lebih_cepat' => 'badge-selesai',
+                    'perlu_percepatan' => 'badge-danger',
+                    'sesuai_jadwal' => 'badge-primary',
+                    default => 'badge-neutral',
+                };
+            @endphp
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:10px;">
+                <h2 class="section-title" style="margin:0;">Estimasi Pekerjaan Selesai</h2>
+                <span class="badge {{ $badgeClass }}">{{ $metrics['status_jadwal_label'] }}</span>
+            </div>
             @if($metrics['proyeksi_tanggal_selesai'])
                 <div class="card-tonal" style="margin-bottom:10px;">
                     <div class="stat-label">Proyeksi Tanggal Selesai SR</div>

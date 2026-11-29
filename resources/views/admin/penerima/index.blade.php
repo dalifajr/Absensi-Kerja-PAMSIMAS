@@ -89,9 +89,10 @@
         <div class="stack">
             @foreach($penerimaList as $item)
                 @php($isDup = in_array(mb_strtolower(trim($item->nama)), $duplicateNames, true))
+                @php($prog = $item->srProgress())
                 <details class="card" style="padding:14px;">
                     <summary style="list-style:none; cursor:pointer; display:flex; justify-content:space-between; align-items:flex-start; gap:10px;">
-                        <div style="min-width:0;">
+                        <div style="min-width:0; flex:1;">
                             <div style="font-weight:700; font-size:15px;">
                                 @if($item->no_urut_pdf)
                                     <span class="muted">#{{ $item->no_urut_pdf }}</span>
@@ -103,11 +104,12 @@
                             </div>
                             <div style="margin-top:6px; display:flex; flex-wrap:wrap; gap:6px;">
                                 <span class="badge badge-{{ $item->status }}">{{ $item->statusLabel() }}</span>
+                                <span class="badge badge-primary">{{ $prog['percent'] }}% ({{ $prog['completed_count'] }}/{{ $prog['total'] }})</span>
                                 @if($isDup)
                                     <span class="badge badge-danger">Potensi Duplikat</span>
                                 @endif
                                 @if($item->absensi_kegiatan_count > 0)
-                                    <span class="badge badge-primary">{{ $item->absensi_kegiatan_count }} laporan</span>
+                                    <span class="badge badge-neutral">{{ $item->absensi_kegiatan_count }} laporan</span>
                                 @endif
                             </div>
                         </div>

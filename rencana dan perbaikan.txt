@@ -1,11 +1,4 @@
-hapus elemen body > div:nth-of-type(1) > main > div > section:nth-of-type(1) pada dashboard
 
-
-buat admin dapat melakukan reset seluruh pekerjaan.
-
-tambahkan dropdown pilihan detail pekerjaan pada pemasangan jalur pipa(Foto sebelum di gali, setelah galian dan pemasangan pipa, penimbunan pipa.) dan pemasangan SR(Titik nol, pemasangan klem seadel, penggalian pipa SR, pemasangan rangkaian SR, pengecoran, Serah Terima.) dari data tsb, petugas absen bisa melihat progress per penerima manfaat dalam persentase.
-
-saya juga ingin agar pada watermark ditampilkan nama jalan, alamat dll mengikuti koordinat gps secara otomatis.
 
 
 BACA!!! CATATAN UNTUK KAMU:
