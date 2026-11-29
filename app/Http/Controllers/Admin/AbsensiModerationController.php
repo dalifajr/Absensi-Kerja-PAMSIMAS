@@ -36,6 +36,7 @@ class AbsensiModerationController extends Controller
         $penerimaId = $absensi->penerima_bantuan_id;
 
         foreach ($absensi->fotoKegiatan as $foto) {
+            Storage::disk('local')->delete($foto->file_path);
             Storage::disk('public')->delete($foto->file_path);
         }
 
@@ -53,6 +54,7 @@ class AbsensiModerationController extends Controller
 
     public function destroyFoto(FotoKegiatan $foto): RedirectResponse
     {
+        Storage::disk('local')->delete($foto->file_path);
         Storage::disk('public')->delete($foto->file_path);
         $foto->delete();
 

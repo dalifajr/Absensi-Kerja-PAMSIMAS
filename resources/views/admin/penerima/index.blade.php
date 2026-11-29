@@ -9,7 +9,10 @@
             <h1 class="page-title">Penerima Manfaat HAMP</h1>
             <p class="page-subtitle">Total {{ $counts['semua'] }} penerima aktif ({{ $counts['selesai'] }} selesai, {{ $counts['progres'] }} progres, {{ $counts['belum'] }} belum).</p>
         </div>
-        <a href="{{ route('admin.penerima.import') }}" class="btn btn-primary btn-sm">Import PDF Verifikasi</a>
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <a href="{{ route('admin.penerima.export') }}" class="btn btn-tonal btn-sm">Export CSV Progres SR</a>
+            <a href="{{ route('admin.penerima.import') }}" class="btn btn-primary btn-sm">Import PDF Verifikasi</a>
+        </div>
     </div>
 
     @if(count($duplicateNames) > 0)

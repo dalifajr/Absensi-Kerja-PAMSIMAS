@@ -192,6 +192,9 @@
                     Jumlah foto dokumentasi SR sudah memenuhi saran minimal 5 foto.
                 </div>
 
+                {{-- Pratinjau Lokasi Watermark Aktif --}}
+                <div id="watermarkPreviewInfo" class="card-tonal" style="margin-bottom:10px; font-size:13px;"></div>
+
                 {{-- 2 Tombol Besar Terpisah: Kamera Langsung vs Galeri --}}
                 <div class="grid-2" style="margin-bottom:12px;">
                     <button type="button" id="cameraBtn" class="btn btn-primary btn-full">
@@ -273,6 +276,7 @@
     let processedPhotos = []; // [{ file, previewUrl, sizeKb }]
     let gpsCoords = { lat: null, lng: null };
     let isProcessingPhotos = false;
+    let isSubmitting = false;
 
     const step1 = document.getElementById('step1Section');
     const step2 = document.getElementById('step2Section');
@@ -358,7 +362,8 @@
     const searchInput = document.getElementById('penerimaSearchInput');
     const resultsWrap = document.getElementById('penerimaResultsList');
 
-    function selectPenerima(item) {
+    function selectPenerima(item, keepExistingLokasi = false) {
+        const isSwitching = selectedPenerima && selectedPenerima.id !== item.id;
         selectedPenerima = item;
         document.getElementById('selectedPenerimaId').value = item.id;
         document.getElementById('selectedPenerimaBox').style.display = 'block';
@@ -366,10 +371,11 @@
         document.getElementById('selectedPenerimaMeta').textContent = `ID: ${item.masked_id} | Status saat ini: ${item.status_label}`;
 
         const srLokasi = document.getElementById('srLokasiInput');
-        if (item.lokasi_titik && !srLokasi.value) {
-            srLokasi.value = item.lokasi_titik;
+        if (!keepExistingLokasi || isSwitching) {
+            srLokasi.value = item.lokasi_titik || '';
         }
         renderPenerimaList();
+        updateWatermarkPreviewInfo();
         saveDraft();
     }
 
@@ -465,6 +471,19 @@
             return (document.getElementById('srLokasiInput').value || '').trim();
         }
         return (document.getElementById('pipaLokasiInput').value || '').trim();
+    }
+
+    function updateWatermarkPreviewInfo() {
+        const el = document.getElementById('watermarkPreviewInfo');
+        if (!el) return;
+        const jenis = getJenis();
+        const lok = getCurrentLokasiText();
+        const fullLok = [lok, `Desa ${DESA_DEFAULT}`, `Kec. ${KEC_DEFAULT}`].filter(Boolean).join(', ');
+        if (jenis === 'pipa' && !lok) {
+            el.innerHTML = `<strong>Tips Watermark Pipa:</strong> Isi kolom <em>Lokasi / Segmen Jalur Pipa</em> di atas sebelum memotret agar nama segmen tercetak pada foto. Saat ini: <strong>${escapeHtml(fullLok)}</strong>.`;
+        } else {
+            el.innerHTML = `<strong>Lokasi pada Watermark Foto:</strong> ${escapeHtml(fullLok)}`;
+        }
     }
 
     async function handleFileSelection(files) {
@@ -600,6 +619,7 @@
         if (step === 3) {
             document.getElementById('pipaFieldsCard').style.display = jenis === 'pipa' ? 'block' : 'none';
             fetchGps();
+            updateWatermarkPreviewInfo();
             renderPhotoPreviews();
             updateConfirmationBox();
         }
@@ -639,6 +659,7 @@
 
     // Submit Asinkron dengan Progress Overlay + Retry saat Sinyal Putus
     async function submitAbsensi() {
+        if (isSubmitting) return;
         if (isProcessingPhotos) {
             showError('Tunggu hingga proses kompresi & watermark foto selesai.');
             return;
@@ -650,6 +671,8 @@
             return;
         }
 
+        isSubmitting = true;
+        submitBtn.disabled = true;
         document.getElementById('lokasiTitikFinal').value = getCurrentLokasiText();
         showError('');
 
@@ -692,6 +715,8 @@
             sessionStorage.removeItem(DRAFT_KEY);
             window.location.href = data.redirect_url || @json(route('petugas.daftar'));
         } catch (err) {
+            isSubmitting = false;
+            submitBtn.disabled = false;
             titleEl.textContent = 'Pengiriman Terganggu';
             descEl.textContent = (err?.message || 'Koneksi terputus.') + ' Data dan foto Anda tetap aman di layar ini.';
             barEl.style.width = '100%';
@@ -723,10 +748,13 @@
     }
 
     ['tanggalInput', 'srLokasiInput', 'pipaLokasiInput', 'panjangPipaInput', 'detailKegiatanInput'].forEach((id) => {
-        document.getElementById(id)?.addEventListener('input', saveDraft);
+        document.getElementById(id)?.addEventListener('input', () => {
+            updateWatermarkPreviewInfo();
+            saveDraft();
+        });
     });
 
-    // Restore preselected penerima atau draft sebelumnya
+    // Restore preselected penerima atau draft sebelumnya (lengkap: tanggal, petugas, jenis, penerima, lokasi)
     if (PRESELECTED_ID) {
         const match = PENERIMA_DATA.find((p) => p.id === PRESELECTED_ID);
         if (match) selectPenerima(match);
@@ -734,14 +762,30 @@
         try {
             const saved = JSON.parse(sessionStorage.getItem(DRAFT_KEY) || 'null');
             if (saved) {
+                if (saved.tanggal) document.getElementById('tanggalInput').value = saved.tanggal;
+                if (Array.isArray(saved.petugasIds) && saved.petugasIds.length > 0) {
+                    const idSet = new Set(saved.petugasIds.map(String));
+                    document.querySelectorAll('.petugas-checkbox').forEach((cb) => {
+                        cb.checked = idSet.has(String(cb.value));
+                    });
+                }
+                if (saved.jenis === 'sr' || saved.jenis === 'pipa') {
+                    const radio = document.querySelector(`input[name="jenis_pekerjaan"][value="${saved.jenis}"]`);
+                    if (radio) {
+                        radio.checked = true;
+                        document.querySelectorAll('.jenis-card').forEach((c) => {
+                            c.classList.toggle('is-selected', c.querySelector('input').checked);
+                        });
+                    }
+                }
                 if (saved.detail) document.getElementById('detailKegiatanInput').value = saved.detail;
-                if (saved.srLokasi) document.getElementById('srLokasiInput').value = saved.srLokasi;
                 if (saved.pipaLokasi) document.getElementById('pipaLokasiInput').value = saved.pipaLokasi;
                 if (saved.panjangPipa) document.getElementById('panjangPipaInput').value = saved.panjangPipa;
                 if (saved.penerimaId) {
                     const m = PENERIMA_DATA.find((p) => p.id === saved.penerimaId);
-                    if (m) selectPenerima(m);
+                    if (m) selectPenerima(m, true);
                 }
+                if (saved.srLokasi) document.getElementById('srLokasiInput').value = saved.srLokasi;
             }
         } catch (_) {}
     }

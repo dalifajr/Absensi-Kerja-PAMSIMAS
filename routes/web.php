@@ -18,16 +18,21 @@ use Illuminate\Support\Facades\Storage;
 // Halaman Awal Publik: Dashboard Ringkasan Informatif Saja
 Route::get('/', [PublicDashboardController::class, 'index'])->name('home');
 
-// Penyajian foto dokumentasi yang andal baik di Ubuntu maupun lingkungan non-symlink
+// Penyajian foto dokumentasi terproteksi PIN Petugas / Login Admin (disimpan di disk private)
 Route::get('/media/{path}', function (string $path) {
     $cleanPath = ltrim(str_replace(['..', '\\'], ['', '/'], $path), '/');
     abort_unless(str_starts_with($cleanPath, 'kegiatan/'), 404);
-    abort_unless(Storage::disk('public')->exists($cleanPath), 404);
 
-    return Storage::disk('public')->response($cleanPath, null, [
-        'Cache-Control' => 'public, max-age=86400',
-    ]);
-})->where('path', '.*')->name('media.show');
+    foreach (['local', 'public'] as $disk) {
+        if (Storage::disk($disk)->exists($cleanPath)) {
+            return Storage::disk($disk)->response($cleanPath, null, [
+                'Cache-Control' => 'private, max-age=3600',
+            ]);
+        }
+    }
+
+    abort(404);
+})->middleware('petugas.pin')->where('path', '.*')->name('media.show');
 
 // Login & Logout Petugas Absen (PIN 4 Digit)
 Route::prefix('petugas')->name('petugas.')->group(function () {
@@ -65,8 +70,9 @@ Route::prefix('admin')->name('admin.')->group(function () {
         Route::put('/petugas/{petuga}', [PetugasController::class, 'update'])->name('petugas.update');
         Route::delete('/petugas/{petuga}', [PetugasController::class, 'destroy'])->name('petugas.destroy');
 
-        // Kelola Penerima Bantuan + Import PDF
+        // Kelola Penerima Bantuan + Import PDF + Export CSV Progres SR
         Route::get('/penerima', [PenerimaBantuanController::class, 'index'])->name('penerima.index');
+        Route::get('/penerima/export', [PenerimaBantuanController::class, 'exportCsv'])->name('penerima.export');
         Route::post('/penerima', [PenerimaBantuanController::class, 'store'])->name('penerima.store');
         Route::put('/penerima/{penerima}', [PenerimaBantuanController::class, 'update'])->name('penerima.update');
         Route::delete('/penerima/{penerima}', [PenerimaBantuanController::class, 'destroy'])->name('penerima.destroy');
@@ -75,10 +81,11 @@ Route::prefix('admin')->name('admin.')->group(function () {
         Route::post('/penerima/import/preview', [PenerimaBantuanController::class, 'previewImport'])->name('penerima.import.preview');
         Route::post('/penerima/import/commit', [PenerimaBantuanController::class, 'commitImport'])->name('penerima.import.commit');
 
-        // Pengaturan Proyek, Target, Tarif HOK Default & PIN 4 Digit
+        // Pengaturan Proyek, Target, Tarif HOK Default, PIN 4 Digit & Password Admin
         Route::get('/pengaturan', [ProjectSettingController::class, 'edit'])->name('pengaturan.edit');
         Route::put('/pengaturan', [ProjectSettingController::class, 'update'])->name('pengaturan.update');
         Route::post('/pengaturan/pin', [ProjectSettingController::class, 'updatePin'])->name('pengaturan.pin');
+        Route::post('/pengaturan/password', [ProjectSettingController::class, 'updateAdminPassword'])->name('pengaturan.password');
 
         // Rekap HOK & Estimasi Pembayaran Upah
         Route::get('/rekap-hok', [RekapHokController::class, 'index'])->name('rekap-hok.index');

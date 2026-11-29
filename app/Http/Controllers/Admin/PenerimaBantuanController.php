@@ -9,6 +9,7 @@ use App\Services\PdfPenerimaParser;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class PenerimaBantuanController extends Controller
 {
@@ -200,13 +201,9 @@ class PenerimaBantuanController extends Controller
             }
             $row = $preview['eligible'][$idx];
 
-            if ($skipExisting) {
+            if ($skipExisting && ! empty($row['id_cpm'])) {
                 $exists = PenerimaBantuan::query()
-                    ->where(function ($q) use ($row) {
-                        if (! empty($row['id_cpm'])) {
-                            $q->where('id_cpm', $row['id_cpm']);
-                        }
-                    })
+                    ->where('id_cpm', $row['id_cpm'])
                     ->exists();
 
                 if ($exists) {
@@ -236,5 +233,57 @@ class PenerimaBantuanController extends Controller
         return redirect()
             ->route('admin.penerima.index')
             ->with('success', $msg);
+    }
+
+    public function exportCsv(): StreamedResponse
+    {
+        $rows = PenerimaBantuan::query()
+            ->withCount('absensiKegiatan')
+            ->with(['absensiKegiatan' => fn ($q) => $q->withCount('fotoKegiatan')])
+            ->orderByRaw('CASE WHEN no_urut_pdf IS NULL THEN 1 ELSE 0 END')
+            ->orderBy('no_urut_pdf')
+            ->orderBy('nama')
+            ->get();
+
+        $filename = 'progres-penerima-sr-' . now()->format('Y-m-d') . '.csv';
+
+        return response()->streamDownload(function () use ($rows) {
+            $out = fopen('php://output', 'w');
+            fwrite($out, "\xEF\xBB\xBF");
+            fputcsv($out, [
+                'No',
+                'No Urut PDF',
+                'ID CPM',
+                'Nama Penerima Manfaat',
+                'Lokasi Titik',
+                'Desa',
+                'Kecamatan',
+                'Status SR',
+                'Tanggal Selesai',
+                'Jumlah Laporan',
+                'Jumlah Foto',
+            ]);
+
+            foreach ($rows as $i => $item) {
+                $totalFoto = $item->absensiKegiatan->sum('foto_kegiatan_count');
+                fputcsv($out, [
+                    $i + 1,
+                    $item->no_urut_pdf ?? '-',
+                    $item->id_cpm ? "'" . $item->id_cpm : '-',
+                    $item->nama,
+                    $item->lokasi_titik ?? '-',
+                    $item->desa,
+                    $item->kecamatan,
+                    $item->statusLabel(),
+                    $item->tanggal_selesai?->toDateString() ?? '-',
+                    $item->absensi_kegiatan_count,
+                    $totalFoto,
+                ]);
+            }
+
+            fclose($out);
+        }, $filename, [
+            'Content-Type' => 'text/csv; charset=UTF-8',
+        ]);
     }
 }

@@ -140,6 +140,10 @@ class ProjectMetricsService
         $start = $startDate ? Carbon::parse($startDate)->toDateString() : now()->startOfMonth()->toDateString();
         $end = $endDate ? Carbon::parse($endDate)->toDateString() : now()->endOfMonth()->toDateString();
 
+        if ($start > $end) {
+            [$start, $end] = [$end, $start];
+        }
+
         $petugasList = Petugas::query()
             ->orderByDesc('is_active')
             ->orderBy('nama')

@@ -8,6 +8,7 @@ use App\Models\ProjectSetting;
 use App\Services\ProjectMetricsService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\View\View;
 
 class ProjectSettingController extends Controller
@@ -87,5 +88,27 @@ class ProjectSettingController extends Controller
         return redirect()
             ->route('admin.pengaturan.edit')
             ->with('success', "PIN Petugas berhasil diubah ke {$validated['petugas_pin']}. Semua sesi petugas dengan PIN lama otomatis keluar.");
+    }
+
+    public function updateAdminPassword(Request $request): RedirectResponse
+    {
+        $validated = $request->validate([
+            'current_password' => ['required', 'current_password'],
+            'new_password' => ['required', 'string', 'min:8', 'confirmed'],
+        ], [
+            'current_password.required' => 'Kata sandi saat ini wajib diisi.',
+            'current_password.current_password' => 'Kata sandi saat ini tidak sesuai.',
+            'new_password.required' => 'Kata sandi baru wajib diisi.',
+            'new_password.min' => 'Kata sandi baru minimal 8 karakter.',
+            'new_password.confirmed' => 'Konfirmasi kata sandi baru tidak cocok.',
+        ]);
+
+        $request->user()->update([
+            'password' => Hash::make($validated['new_password']),
+        ]);
+
+        return redirect()
+            ->route('admin.pengaturan.edit')
+            ->with('success', 'Kata sandi akun Admin berhasil diperbarui.');
     }
 }

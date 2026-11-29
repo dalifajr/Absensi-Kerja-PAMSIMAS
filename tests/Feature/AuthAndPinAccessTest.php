@@ -89,5 +89,18 @@ class AuthAndPinAccessTest extends TestCase
 
         $this->assertTrue(ProjectSetting::current()->verifyPin('4321'));
         $this->assertSame(2, ProjectSetting::current()->pin_version);
+
+        // Admin dapat mengganti kata sandi akunnya via menu Pengaturan
+        $this->post('/admin/pengaturan/password', [
+            'current_password' => 'AdminHamp2026!',
+            'new_password' => 'PasswordBaru2026!',
+            'new_password_confirmation' => 'PasswordBaru2026!',
+        ])->assertRedirect('/admin/pengaturan');
+
+        $this->post('/admin/logout')->assertRedirect('/');
+        $this->post('/admin/login', [
+            'email' => $admin->email,
+            'password' => 'PasswordBaru2026!',
+        ])->assertRedirect('/admin');
     }
 }

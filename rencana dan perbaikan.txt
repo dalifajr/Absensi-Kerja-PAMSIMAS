@@ -1,19 +1,4 @@
-saya ingin membuat sistem absensi kerja berbasis web untuk proyek HAMP PAMSIMAS 2026.
-fitur yang ingin diimplementasikan:
-- absensi untuk petugas
-- rekap absensi
-- foto kegiatan
-- target realisasi proyek dan estimasi pekerjaan selesai.
-
-aplikasi absen ini sfatnya publik, artinya tidak ada halaman login, jadi petugas absen bisa langsung mencatat absen petugas secara langsung tanpa login.
-
-namun ada user admin yang diharuskan login untuk melakukan penambahan/pengeditan petugas dan penambahan nama-nama penerima bantuan program HAMP
-
-di proyek HAMP ini, ada sekitar 100 titik pemasangan sambungan rumah, dan pekerjaan pemasangan pipa. untuk pekerjaan pemasangan SR petugas input absen harus menginput nama petugas yang hadir. kemudian, mencentang jenis pekerjaan, apakah pemasangan SR atau pemasangan jalur pipa. jika SR, maka petugas input absen diarahkan ke halaman selanjutnya untuk memilih tempat lokasi pemasangan SR dengan memilih  penerima bantuan nama dari list atau bisa juga melakukan pencarian. dan kemudian baru melakukan input dokumentasi, yaitu petugas input absen melakukan foto dan mencantumkan detail kegiatan dengan minimal 5 foto untuk pekerjaan SR. namun tidak required hanya diberi peringatan foto masih sedikit. untuk pekerjaan pemasangan jalur pipa, petugas input absen langsung diarahkan ke upload foto pekerjaan.
-
-petugas juga bisa melihat daftar pekerjaan dan list penerima bantuan disatu menu yang sama.
-
-saya ingin memasang sistem ini pada ubuntu, dengan domain custom. silakan berikan saya arsitektur teknologi yang paling bagus dan optimal untuk project ini.
+silakan cek bug pada aplikasi ini sebelum saya install, baik pada sc installer, updater aplikasi dll. dan lakukan kritik dan berikan saran pengembangan.
 
 BACA!!! CATATAN UNTUK KAMU:
 - selalu memberikan /plan ke saya untuk saya review terlebih dahulu.

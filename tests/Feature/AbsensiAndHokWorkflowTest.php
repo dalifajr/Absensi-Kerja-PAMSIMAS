@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\AbsensiKegiatan;
+use App\Models\FotoKegiatan;
 use App\Models\PenerimaBantuan;
 use App\Models\Petugas;
 use App\Models\ProjectSetting;
@@ -27,7 +28,7 @@ class AbsensiAndHokWorkflowTest extends TestCase
 
     public function test_sr_submission_with_less_than_5_photos_still_succeeds_with_soft_warning_and_idempotency(): void
     {
-        Storage::fake('public');
+        Storage::fake('local');
 
         $this->post('/petugas/login', ['pin' => '2026'])->assertRedirect();
 
@@ -62,11 +63,36 @@ class AbsensiAndHokWorkflowTest extends TestCase
         $penerima->refresh();
         $this->assertSame('selesai', $penerima->status);
         $this->assertSame('Dusun II RT 04', $penerima->lokasi_titik);
+        $this->assertNotNull($penerima->tanggal_selesai);
+
+        // Pastikan foto tersimpan di disk private dan dapat diakses petugas yang login PIN
+        $foto = FotoKegiatan::query()->firstOrFail();
+        Storage::disk('local')->assertExists($foto->file_path);
+        $this->get($foto->url())->assertOk();
 
         // Kirim ulang dengan idempotency_key sama -> tidak boleh buat baris duplikat
         $dupResponse = $this->postJson('/petugas/absensi', $payload);
         $dupResponse->assertOk()->assertJsonPath('ok', true);
         $this->assertSame(1, AbsensiKegiatan::query()->count());
+
+        // Jika status SR diubah kembali ke progres, tanggal_selesai ikut dikosongkan
+        $this->postJson('/petugas/absensi', [
+            'idempotency_key' => (string) Str::uuid(),
+            'tanggal' => '2026-11-21',
+            'petugas_ids' => $petugasIds,
+            'jenis_pekerjaan' => 'sr',
+            'penerima_bantuan_id' => $penerima->id,
+            'status_sr_hasil' => 'progres',
+            'detail_kegiatan' => 'Perbaikan sambungan meteran.',
+        ])->assertOk();
+
+        $penerima->refresh();
+        $this->assertSame('progres', $penerima->status);
+        $this->assertNull($penerima->tanggal_selesai);
+
+        // Setelah logout PIN, tamu publik TIDAK boleh mengakses foto /media/{path}
+        $this->post('/petugas/logout')->assertRedirect('/');
+        $this->get($foto->url())->assertRedirect('/petugas/login');
     }
 
     public function test_hok_counts_unique_dates_and_historical_checkbox_respects_custom_vs_default_rates(): void
@@ -151,8 +177,15 @@ class AbsensiAndHokWorkflowTest extends TestCase
         $this->assertSame(220000, $rekapSetelahCentang['rows']->firstWhere('petugas.id', $pekerja->id)['estimasi_upah']);
         $this->assertSame(260000, $rekapSetelahCentang['rows']->firstWhere('petugas.id', $tukang->id)['estimasi_upah']);
 
-        // Pastikan Rekap HOK Admin & Export CSV bekerja
+        // Pastikan auto-swap tanggal bekerja saat start_date > end_date
+        $rekapTerbalik = $metricsService->getHokRecap('2026-11-30', '2026-11-01');
+        $this->assertSame('2026-11-01', $rekapTerbalik['start_date']);
+        $this->assertSame('2026-11-30', $rekapTerbalik['end_date']);
+        $this->assertSame(220000, $rekapTerbalik['rows']->firstWhere('petugas.id', $pekerja->id)['estimasi_upah']);
+
+        // Pastikan Rekap HOK Admin, Export CSV HOK & Export CSV Progres SR bekerja
         $this->get('/admin/rekap-hok?start_date=2026-11-01&end_date=2026-11-30')->assertOk();
         $this->get('/admin/rekap-hok/export?start_date=2026-11-01&end_date=2026-11-30')->assertOk();
+        $this->get('/admin/penerima/export')->assertOk();
     }
 }

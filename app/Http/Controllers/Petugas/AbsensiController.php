@@ -136,10 +136,10 @@ class AbsensiController extends Controller
                 if ($penerima) {
                     $updateData = [
                         'status' => $validated['status_sr_hasil'],
+                        'tanggal_selesai' => $validated['status_sr_hasil'] === PenerimaBantuan::STATUS_SELESAI
+                            ? $validated['tanggal']
+                            : null,
                     ];
-                    if ($validated['status_sr_hasil'] === PenerimaBantuan::STATUS_SELESAI) {
-                        $updateData['tanggal_selesai'] = $validated['tanggal'];
-                    }
                     if (! empty($validated['lokasi_titik'])) {
                         $updateData['lokasi_titik'] = trim($validated['lokasi_titik']);
                     }
@@ -147,14 +147,14 @@ class AbsensiController extends Controller
                 }
             }
 
-            // Simpan foto dokumentasi
+            // Simpan foto dokumentasi pada disk private agar hanya bisa diakses via route terproteksi PIN
             if (is_array($photoFiles)) {
                 $folder = 'kegiatan/' . now()->format('Y/m');
                 foreach ($photoFiles as $file) {
                     if (! $file || ! $file->isValid()) {
                         continue;
                     }
-                    $path = $file->store($folder, 'public');
+                    $path = $file->store($folder, 'local');
                     FotoKegiatan::query()->create([
                         'absensi_kegiatan_id' => $kegiatan->id,
                         'file_path' => $path,

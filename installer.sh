@@ -155,7 +155,7 @@ while true; do
     read -r -s -p "Kata Sandi Admin (min. 8 karakter, kosong = buat acak otomatis): " ADMIN_PASS
     echo ""
     if [[ -z "${ADMIN_PASS}" ]]; then
-        ADMIN_PASS="$(openssl rand -base64 14 | tr -dc 'A-Za-z0-9!@#_' | head -c 14)"
+        ADMIN_PASS="$(openssl rand -hex 8)"
         log_info "Kata sandi Admin acak telah dibuat (akan ditampilkan & disimpan di akhir)."
         break
     elif [[ ${#ADMIN_PASS} -ge 8 ]]; then
@@ -177,10 +177,15 @@ echo ""
 read -r -p "Konfigurasi Firewall UFW otomatis (aman: izinkan SSH + 80 + 443)? [Y/n]: " SETUP_UFW
 SETUP_UFW="${SETUP_UFW:-Y}"
 
-# Cek DNS A Record vs IP Publik VPS
+# Cek DNS A Record vs IP Publik VPS (aman walau curl belum terpasang)
 echo ""
 log_info "Memeriksa DNS A Record untuk ${DOMAIN}..."
-PUBLIC_IP="$(curl -4 -fsSL --max-time 6 https://api.ipify.org 2>/dev/null || curl -4 -fsSL --max-time 6 https://ifconfig.me 2>/dev/null || true)"
+PUBLIC_IP=""
+if command -v curl >/dev/null 2>&1; then
+    PUBLIC_IP="$(curl -4 -fsSL --max-time 6 https://api.ipify.org 2>/dev/null || curl -4 -fsSL --max-time 6 https://ifconfig.me 2>/dev/null || true)"
+elif command -v wget >/dev/null 2>&1; then
+    PUBLIC_IP="$(wget -4 -qO- --timeout=6 https://api.ipify.org 2>/dev/null || true)"
+fi
 DOMAIN_IP="$(getent ahostsv4 "${DOMAIN}" 2>/dev/null | awk '{print $1; exit}' || true)"
 ENABLE_HTTPS="yes"
 
@@ -296,6 +301,8 @@ if [[ "${SOURCE_MODE}" == "local" ]]; then
             --exclude='node_modules' \
             --exclude='.env' \
             --exclude='database/database.sqlite' \
+            --exclude='storage/app/public/*' \
+            --exclude='storage/app/private/*' \
             --exclude='storage/logs/*' \
             --exclude='storage/framework/cache/*' \
             --exclude='storage/framework/sessions/*' \
@@ -436,7 +443,8 @@ php "${APP_DIR}/artisan" route:cache
 php "${APP_DIR}/artisan" view:cache
 
 # Izin direktori ketat dan benar untuk www-data
-mkdir -p "${APP_DIR}/storage/app/public/kegiatan" \
+mkdir -p "${APP_DIR}/storage/app/private/kegiatan" \
+         "${APP_DIR}/storage/app/public/kegiatan" \
          "${APP_DIR}/storage/framework/cache" \
          "${APP_DIR}/storage/framework/sessions" \
          "${APP_DIR}/storage/framework/views" \
@@ -576,7 +584,14 @@ EOF
         if certbot --nginx -d "${DOMAIN}" --non-interactive --agree-tos -m "${ADMIN_EMAIL}" --redirect; then
             log_ok "SSL HTTPS aktif untuk https://${DOMAIN}."
         else
-            log_warn "Certbot gagal (kemungkinan propagasi DNS belum tuntas). Jalankan nanti: sudo certbot --nginx -d ${DOMAIN}"
+            log_warn "Certbot gagal (kemungkinan propagasi DNS belum tuntas). Beralih otomatis ke mode HTTP sementara agar login tetap bekerja."
+            ENABLE_HTTPS="no"
+            APP_SCHEME="http"
+            set_env_var "APP_URL" "http://${DOMAIN}"
+            set_env_var "SESSION_SECURE_COOKIE" "false"
+            php "${APP_DIR}/artisan" config:cache
+            chown -R www-data:www-data "${APP_DIR}/bootstrap/cache" "${APP_DIR}/.env"
+            chmod 640 "${APP_DIR}/.env"
         fi
     fi
 fi
@@ -594,7 +609,7 @@ APP_DIR="${APP_DIR}"
 DATE="\$(date +%Y-%m-%d_%H%M)"
 mkdir -p "\${BACKUP_DIR}"
 mysqldump -u"${DB_USER}" -p"${DB_PASS}" "${DB_NAME}" | gzip > "\${BACKUP_DIR}/db_\${DATE}.sql.gz"
-tar -czf "\${BACKUP_DIR}/photos_\${DATE}.tar.gz" -C "\${APP_DIR}/storage/app/public" .
+tar -czf "\${BACKUP_DIR}/photos_\${DATE}.tar.gz" -C "\${APP_DIR}/storage/app" .
 find "\${BACKUP_DIR}" -type f -mtime +14 -delete
 echo "[\$(date)] Backup MariaDB + foto selesai: \${DATE}"
 EOF
@@ -608,7 +623,7 @@ DATE="\$(date +%Y-%m-%d_%H%M)"
 mkdir -p "\${BACKUP_DIR}"
 sqlite3 "\${APP_DIR}/database/database.sqlite" ".backup '\${BACKUP_DIR}/db_\${DATE}.sqlite'"
 gzip "\${BACKUP_DIR}/db_\${DATE}.sqlite"
-tar -czf "\${BACKUP_DIR}/photos_\${DATE}.tar.gz" -C "\${APP_DIR}/storage/app/public" .
+tar -czf "\${BACKUP_DIR}/photos_\${DATE}.tar.gz" -C "\${APP_DIR}/storage/app" .
 find "\${BACKUP_DIR}" -type f -mtime +14 -delete
 echo "[\$(date)] Backup SQLite + foto selesai: \${DATE}"
 EOF
@@ -662,8 +677,15 @@ Backup Harian     : /var/backups/hamp-pamsimas (02:00 WIB)
 EOF
 chmod 600 "${CRED_FILE}"
 
-# Smoke test health endpoint via Host header lokal
-HTTP_CODE="$(curl -s -o /dev/null -w '%{http_code}' -H "Host: ${DOMAIN}" "http://127.0.0.1/up" || echo '000')"
+# Smoke test health endpoint lokal (HTTP atau HTTPS sesuai konfigurasi aktif)
+if [[ "${ENABLE_HTTPS}" == "yes" ]]; then
+    HTTP_CODE="$(curl -sk -o /dev/null -w '%{http_code}' --max-time 6 --resolve "${DOMAIN}:443:127.0.0.1" "https://${DOMAIN}/up" || echo '000')"
+    if [[ "${HTTP_CODE}" == "000" ]]; then
+        HTTP_CODE="$(curl -s -o /dev/null -w '%{http_code}' --max-time 6 -H "Host: ${DOMAIN}" "http://127.0.0.1/up" || echo '000')"
+    fi
+else
+    HTTP_CODE="$(curl -s -o /dev/null -w '%{http_code}' --max-time 6 -H "Host: ${DOMAIN}" "http://127.0.0.1/up" || echo '000')"
+fi
 
 echo ""
 echo -e "${GREEN}${BOLD}==============================================================${NC}"

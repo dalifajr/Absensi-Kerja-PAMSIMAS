@@ -103,6 +103,29 @@
             <button type="submit" class="btn btn-primary btn-full">Simpan Pengaturan Proyek</button>
         </form>
     </section>
+
+    {{-- Kartu Ganti Kata Sandi Admin --}}
+    <section class="card">
+        <h2 class="section-title">Keamanan Akun Admin ({{ auth()->user()?->email }})</h2>
+        <form method="POST" action="{{ route('admin.pengaturan.password') }}">
+            @csrf
+            <div class="form-group">
+                <label class="form-label" for="current_password">Kata Sandi Saat Ini</label>
+                <input id="current_password" type="password" name="current_password" class="form-control" autocomplete="current-password" required>
+            </div>
+            <div class="grid-2">
+                <div class="form-group">
+                    <label class="form-label" for="new_password">Kata Sandi Baru (Min. 8 Karakter)</label>
+                    <input id="new_password" type="password" name="new_password" class="form-control" autocomplete="new-password" minlength="8" required>
+                </div>
+                <div class="form-group">
+                    <label class="form-label" for="new_password_confirmation">Ulangi Kata Sandi Baru</label>
+                    <input id="new_password_confirmation" type="password" name="new_password_confirmation" class="form-control" autocomplete="new-password" minlength="8" required>
+                </div>
+            </div>
+            <button type="submit" class="btn btn-outlined">Perbarui Kata Sandi Admin</button>
+        </form>
+    </section>
 </div>
 @endsection
 
