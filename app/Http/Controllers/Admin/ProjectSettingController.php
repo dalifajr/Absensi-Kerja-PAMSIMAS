@@ -20,7 +20,7 @@ use Illuminate\View\View;
 
 class ProjectSettingController extends Controller
 {
-    public function edit(): View
+    public function edit(ProjectMetricsService $metricsService): View
     {
         $setting = ProjectSetting::current();
 
@@ -28,11 +28,32 @@ class ProjectSettingController extends Controller
             'setting' => $setting,
             'currentPin' => $setting->getPetugasPin(),
             'totalPenerimaAktif' => PenerimaBantuan::query()->count(),
+            'hokBudget' => $metricsService->getHokBudgetSummary(),
         ]);
     }
 
     public function update(Request $request, ProjectMetricsService $metricsService): RedirectResponse
     {
+        // Normalisasi input nominal Rupiah bila Admin mengetik pemisah ribuan (titik/koma/spasi)
+        $cleanCurrency = static function (mixed $val): mixed {
+            if ($val === null || trim((string) $val) === '') {
+                return null;
+            }
+            $digits = preg_replace('/[^\d]/', '', (string) $val);
+
+            return $digits === '' ? null : $digits;
+        };
+
+        $request->merge([
+            'dana_program_hamp' => $cleanCurrency($request->input('dana_program_hamp')),
+            'pagu_dana_hok_manual' => $cleanCurrency($request->input('pagu_dana_hok_manual')),
+            'default_upah_hok' => $cleanCurrency($request->input('default_upah_hok')) ?? $request->input('default_upah_hok'),
+        ]);
+
+        $danaHampInt = is_numeric($request->input('dana_program_hamp'))
+            ? (int) $request->input('dana_program_hamp')
+            : 0;
+
         $validated = $request->validate([
             'nama_proyek' => ['required', 'string', 'max:200'],
             'desa_default' => ['required', 'string', 'max:120'],
@@ -46,6 +67,16 @@ class ProjectSettingController extends Controller
                 Rule::when($request->filled('tanggal_mulai'), ['after_or_equal:tanggal_mulai']),
             ],
             'default_upah_hok' => ['required', 'integer', 'min:0', 'max:100000000'],
+            'dana_program_hamp' => ['nullable', 'integer', 'min:0', 'max:1000000000000'],
+            'persen_alokasi_hok' => ['nullable', 'numeric', 'min:0', 'max:100'],
+            'pagu_dana_hok_manual' => [
+                'nullable',
+                'integer',
+                'min:0',
+                'max:1000000000000',
+                Rule::when($danaHampInt > 0, ['lte:dana_program_hamp']),
+            ],
+            'hok_mode' => ['nullable', 'in:per_hari,per_jenis_per_hari'],
             'update_historical_default_hok' => ['nullable', 'boolean'],
             'historical_start_date' => ['nullable', 'date'],
         ], [
@@ -54,6 +85,8 @@ class ProjectSettingController extends Controller
             'tanggal_mulai.date' => 'Format tanggal mulai proyek tidak valid.',
             'target_selesai.date' => 'Format target selesai proyek tidak valid.',
             'target_selesai.after_or_equal' => 'Target selesai harus sama atau setelah tanggal mulai.',
+            'persen_alokasi_hok.max' => 'Persentase alokasi HOK maksimal 100%.',
+            'pagu_dana_hok_manual.lte' => 'Pagu dana HOK manual tidak boleh melebihi total Dana Program HAMP.',
         ]);
 
         $tanggalMulai = $request->filled('tanggal_mulai')
@@ -73,6 +106,12 @@ class ProjectSettingController extends Controller
             'tanggal_mulai' => $tanggalMulai,
             'target_selesai' => $targetSelesai,
             'default_upah_hok' => (int) $validated['default_upah_hok'],
+            'dana_program_hamp' => $request->filled('dana_program_hamp') ? (int) $validated['dana_program_hamp'] : null,
+            'persen_alokasi_hok' => $request->filled('persen_alokasi_hok')
+                ? round((float) $validated['persen_alokasi_hok'], 2)
+                : ($setting->persen_alokasi_hok ?? 25.00),
+            'pagu_dana_hok_manual' => $request->filled('pagu_dana_hok_manual') ? (int) $validated['pagu_dana_hok_manual'] : null,
+            'hok_mode' => $validated['hok_mode'] ?? $setting->effectiveHokMode(),
         ]);
 
         $message = 'Pengaturan proyek dan tarif HOK berhasil disimpan.';

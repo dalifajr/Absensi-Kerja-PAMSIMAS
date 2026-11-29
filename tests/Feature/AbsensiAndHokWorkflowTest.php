@@ -498,4 +498,178 @@ class AbsensiAndHokWorkflowTest extends TestCase
 
         @unlink($zipFile);
     }
+
+    public function test_pipe_excavation_hok_counts_accurately_including_backdated_and_per_jenis_mode(): void
+    {
+        Storage::fake('local');
+
+        $admin = User::query()->firstOrFail();
+        $this->actingAs($admin);
+
+        $tukang = Petugas::query()->whereNotNull('upah_hok_khusus')->firstOrFail(); // 130.000
+        $pekerja = Petugas::query()->whereNull('upah_hok_khusus')->firstOrFail();   // 100.000
+        $p1 = PenerimaBantuan::query()->firstOrFail();
+
+        // Set tanggal_mulai = 2026-11-15 (lebih baru dari pekerjaan galian pipa yang backdated ke 2026-10-25)
+        $setting = ProjectSetting::current();
+        $setting->update(['tanggal_mulai' => '2026-11-15']);
+
+        // 1. Pekerjaan Galian Pipa MURNI (tanpa SR) pada tanggal sebelum tanggal_mulai (2026-10-25)
+        $this->postJson('/petugas/absensi', [
+            'idempotency_key' => (string) Str::uuid(),
+            'tanggal' => '2026-10-25',
+            'petugas_ids' => [$tukang->id, $pekerja->id],
+            'jenis_pekerjaan' => 'pipa',
+            'lokasi_titik' => 'Galian Jalur Utama Dusun I',
+            'panjang_pipa_meter' => 75.25,
+            'detail_kegiatan' => 'Galian parit pipa utama 75.25 meter.',
+            'photos' => [UploadedFile::fake()->image('galian1.jpg', 640, 480)],
+            'photo_stages' => ['Foto sebelum di gali'],
+        ])->assertOk();
+
+        // 2. Pada tanggal 2026-11-20, pekerja mengikuti SR dan juga Galian Pipa
+        $this->postJson('/petugas/absensi', [
+            'idempotency_key' => (string) Str::uuid(),
+            'tanggal' => '2026-11-20',
+            'petugas_ids' => [$tukang->id, $pekerja->id],
+            'jenis_pekerjaan' => 'sr',
+            'penerima_bantuan_id' => $p1->id,
+            'photos' => [UploadedFile::fake()->image('sr_same.jpg', 640, 480)],
+            'photo_stages' => ['Titik nol'],
+        ])->assertOk();
+
+        $this->postJson('/petugas/absensi', [
+            'idempotency_key' => (string) Str::uuid(),
+            'tanggal' => '2026-11-20',
+            'petugas_ids' => [$tukang->id, $pekerja->id],
+            'jenis_pekerjaan' => 'pipa',
+            'lokasi_titik' => 'Galian Dusun II',
+            'panjang_pipa_meter' => 40,
+            'photos' => [UploadedFile::fake()->image('pipa_same.jpg', 640, 480)],
+            'photo_stages' => ['Setelah galian dan pemasangan pipa'],
+        ])->assertOk();
+
+        $metricsService = app(ProjectMetricsService::class);
+
+        // Rentang "Semua Periode" WAJIB mencakup 2026-10-25 meski tanggal_mulai = 2026-11-15!
+        [$allStart, $allEnd] = $metricsService->resolveAllPeriodRange();
+        $this->assertSame('2026-10-25', $allStart);
+
+        // Mode default (per_hari): 2026-10-25 (1 HOK Pipa) + 2026-11-20 (1 HOK gabungan) = 2 HOK
+        $rekapAll = $metricsService->getHokRecap($allStart, $allEnd, 'semua');
+        $rowPekerja = $rekapAll['rows']->firstWhere('petugas.id', $pekerja->id);
+        $this->assertSame(2, $rowPekerja['jumlah_hok']);
+        $this->assertSame(1, $rowPekerja['hari_sr']);
+        $this->assertSame(2, $rowPekerja['hari_pipa']);
+        $this->assertSame(200000, $rowPekerja['estimasi_upah']);
+
+        // Filter khusus Jalur Pipa (?jenis=pipa) -> harus menghitung 2 HOK galian pipa penuh!
+        $rekapPipa = $metricsService->getHokRecap($allStart, $allEnd, 'pipa');
+        $rowPekerjaPipa = $rekapPipa['rows']->firstWhere('petugas.id', $pekerja->id);
+        $this->assertSame(2, $rowPekerjaPipa['jumlah_hok']);
+        $this->assertSame(200000, $rowPekerjaPipa['estimasi_upah']);
+
+        // Filter bulan November saja harus mendeteksi 1 kegiatan di luar rentang (2026-10-25)
+        $rekapNov = $metricsService->getHokRecap('2026-11-01', '2026-11-30', 'semua');
+        $this->assertSame(1, $rekapNov['outside_range_count']);
+
+        // Ubah mode HOK ke 'per_jenis_per_hari' -> 2026-10-25 (1 Pipa) + 2026-11-20 (1 SR + 1 Pipa) = 3 HOK!
+        $this->put('/admin/pengaturan', [
+            'nama_proyek' => $setting->nama_proyek,
+            'desa_default' => $setting->desa_default,
+            'kecamatan_default' => $setting->kecamatan_default,
+            'default_upah_hok' => 100000,
+            'hok_mode' => ProjectSetting::HOK_MODE_PER_JENIS,
+        ])->assertRedirect('/admin/pengaturan')->assertSessionHasNoErrors();
+
+        $rekapPerJenis = $metricsService->getHokRecap($allStart, $allEnd, 'semua');
+        $rowPekerjaPerJenis = $rekapPerJenis['rows']->firstWhere('petugas.id', $pekerja->id);
+        $this->assertSame(3, $rowPekerjaPerJenis['jumlah_hok']);
+        $this->assertSame(300000, $rowPekerjaPerJenis['estimasi_upah']);
+
+        // Pastikan halaman Admin & Petugas dengan preset=semua & jenis=pipa + PDF berjalan lancar
+        $this->get('/admin/rekap-hok?preset=semua&jenis=pipa')->assertOk()->assertSee('Galian Jalur Utama Dusun I');
+        $this->get('/petugas/rekap?preset=semua&jenis=pipa')->assertOk()->assertSee('Galian Jalur Utama Dusun I');
+        $pdfPipa = $this->get('/admin/rekap-hok/pdf?preset=semua&jenis=pipa');
+        $pdfPipa->assertOk();
+        $this->assertStringStartsWith('%PDF-', (string) $pdfPipa->getContent());
+    }
+
+    public function test_hamp_budget_calculates_hok_quota_automatically_and_stays_admin_only(): void
+    {
+        Storage::fake('local');
+
+        $admin = User::query()->firstOrFail();
+        $this->actingAs($admin);
+
+        $setting = ProjectSetting::current();
+
+        // 1. Input Dana Program HAMP dengan format titik ribuan (250.000.000) + porsi HOK 25% -> Pagu 62.500.000
+        $this->put('/admin/pengaturan', [
+            'nama_proyek' => $setting->nama_proyek,
+            'desa_default' => $setting->desa_default,
+            'kecamatan_default' => $setting->kecamatan_default,
+            'default_upah_hok' => 100000,
+            'dana_program_hamp' => '250.000.000',
+            'persen_alokasi_hok' => 25,
+        ])->assertRedirect('/admin/pengaturan')->assertSessionHasNoErrors();
+
+        $metricsService = app(ProjectMetricsService::class);
+        $budget = $metricsService->getHokBudgetSummary();
+
+        $this->assertTrue($budget['is_configured']);
+        $this->assertSame(250000000, $budget['dana_program_hamp']);
+        $this->assertSame(62500000, $budget['pagu_dana_hok']);
+        $this->assertSame(187500000, $budget['alokasi_non_hok']);
+        $this->assertSame(625, $budget['kuota_hok_standar']);
+        $this->assertGreaterThan(0, $budget['kuota_hok_realistis']);
+        $this->assertLessThanOrEqual($budget['kuota_hok_standar'], $budget['kuota_hok_realistis']);
+        $this->assertSame('aman', $budget['status_anggaran']);
+
+        // 2. Pagu manual lebih besar dari Dana Program HAMP harus ditolak validasi
+        $this->put('/admin/pengaturan', [
+            'nama_proyek' => $setting->nama_proyek,
+            'desa_default' => $setting->desa_default,
+            'kecamatan_default' => $setting->kecamatan_default,
+            'default_upah_hok' => 100000,
+            'dana_program_hamp' => 100000000,
+            'pagu_dana_hok_manual' => 150000000,
+        ])->assertSessionHasErrors('pagu_dana_hok_manual');
+
+        // 3. Catat 1 pekerjaan galian pipa agar realisasi > pagu manual kecil -> status 'overbudget'
+        $petugasIds = Petugas::query()->aktif()->pluck('id')->all();
+        $this->postJson('/petugas/absensi', [
+            'idempotency_key' => (string) Str::uuid(),
+            'tanggal' => '2026-11-28',
+            'petugas_ids' => $petugasIds,
+            'jenis_pekerjaan' => 'pipa',
+            'panjang_pipa_meter' => 50,
+            'photos' => [UploadedFile::fake()->image('over.jpg', 640, 480)],
+            'photo_stages' => ['Penimbunan pipa'],
+        ])->assertOk();
+
+        $this->put('/admin/pengaturan', [
+            'nama_proyek' => $setting->nama_proyek,
+            'desa_default' => $setting->desa_default,
+            'kecamatan_default' => $setting->kecamatan_default,
+            'default_upah_hok' => 100000,
+            'dana_program_hamp' => 10000000,
+            'pagu_dana_hok_manual' => 100000,
+        ])->assertRedirect('/admin/pengaturan')->assertSessionHasNoErrors();
+
+        $budgetOver = $metricsService->getHokBudgetSummary();
+        $this->assertSame('overbudget', $budgetOver['status_anggaran']);
+        $this->assertLessThan(0, $budgetOver['sisa_dana_hok']);
+
+        // 4. Panel Admin menampilkan kontrol pagu HOK, sedangkan Publik & Petugas TIDAK boleh menampilkan Dana HAMP
+        $this->get('/admin')->assertOk()->assertSee('Kontrol Pagu HOK (Dana Program HAMP)')->assertSee('10.000.000');
+        $this->get('/admin/rekap-hok')->assertOk()->assertSee('Kontrol Pagu Dana HOK');
+        $this->get('/')->assertOk()->assertDontSee('10.000.000')->assertDontSee('Dana Program HAMP');
+        $this->get('/petugas/rekap')->assertOk()->assertDontSee('10.000.000')->assertDontSee('Dana Program HAMP');
+
+        // 5. PDF LPJ Admin merender bersih dengan ringkasan Pagu Anggaran HAMP
+        $adminPdf = $this->get('/admin/rekap-hok/pdf?preset=semua');
+        $adminPdf->assertOk();
+        $this->assertStringStartsWith('%PDF-', (string) $adminPdf->getContent());
+    }
 }

@@ -33,9 +33,66 @@
             <div class="stat-value" style="font-size:1.3rem;">
                 Rp {{ number_format($rekapTotal['grand_total_upah'], 0, ',', '.') }}
             </div>
-            <div class="muted" style="font-size:12px;">{{ $rekapTotal['grand_total_hok'] }} total HOK</div>
+            <div class="muted" style="font-size:12px;">{{ $rekapTotal['grand_total_hok'] }} total HOK (SR: {{ $rekapTotal['total_kegiatan_sr'] }} &middot; Pipa: {{ $rekapTotal['total_kegiatan_pipa'] }})</div>
         </div>
     </div>
+
+    {{-- Kontrol Pagu Anggaran HOK (Dana Program HAMP) --}}
+    <section class="card">
+        @php
+            $budgetBadgeClass = match($hokBudget['status_anggaran']) {
+                'aman' => 'badge-selesai',
+                'waspada' => 'badge-progres',
+                'overbudget' => 'badge-danger',
+                default => 'badge-neutral',
+            };
+        @endphp
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:10px;">
+            <h2 class="section-title" style="margin:0;">Kontrol Pagu HOK (Dana Program HAMP)</h2>
+            <span class="badge {{ $budgetBadgeClass }}">{{ $hokBudget['status_anggaran_label'] }}</span>
+        </div>
+
+        @if($hokBudget['is_configured'])
+            <div style="display:flex; justify-content:space-between; font-size:13px; margin-bottom:6px; flex-wrap:wrap; gap:6px;">
+                <span>Serapan Dana HOK: <strong>{{ $hokBudget['persen_serapan'] }}%</strong> (vs Progres SR {{ $hokBudget['persen_progres_sr'] }}%)</span>
+                <strong>Rp {{ number_format($hokBudget['realisasi_upah_total'], 0, ',', '.') }} / Rp {{ number_format($hokBudget['pagu_dana_hok'], 0, ',', '.') }}</strong>
+            </div>
+            <div class="progress-track" style="margin-bottom:12px;">
+                <div class="progress-fill {{ $hokBudget['status_anggaran'] === 'aman' ? 'is-success' : '' }}" style="width: {{ min(100, (float) $hokBudget['persen_serapan']) }}%; {{ $hokBudget['status_anggaran'] === 'overbudget' ? 'background:var(--error);' : ($hokBudget['status_anggaran'] === 'waspada' ? 'background:#d97706;' : '') }}"></div>
+            </div>
+            <div class="grid-stats">
+                <div class="card-tonal">
+                    <div class="stat-label">Dana Program HAMP</div>
+                    <div style="font-size:1.05rem; font-weight:800;">
+                        {{ $hokBudget['dana_program_hamp'] ? 'Rp ' . number_format($hokBudget['dana_program_hamp'], 0, ',', '.') : '-' }}
+                    </div>
+                    <div class="muted" style="font-size:11px;">Porsi HOK: {{ $hokBudget['persen_alokasi_hok'] }}%</div>
+                </div>
+                <div class="card-tonal">
+                    <div class="stat-label">Kuota HOK Otomatis</div>
+                    <div style="font-size:1.05rem; font-weight:800; color:var(--primary);">{{ number_format($hokBudget['kuota_hok_realistis'] ?? 0, 0, ',', '.') }} HOK</div>
+                    <div class="muted" style="font-size:11px;">Terpakai: {{ $hokBudget['realisasi_hok_total'] }} HOK</div>
+                </div>
+                <div class="card-tonal">
+                    <div class="stat-label">Sisa Dana HOK</div>
+                    <div style="font-size:1.05rem; font-weight:800; color:{{ $hokBudget['sisa_dana_hok'] < 0 ? 'var(--error)' : 'var(--tertiary)' }};">
+                        Rp {{ number_format($hokBudget['sisa_dana_hok'], 0, ',', '.') }}
+                    </div>
+                    <div class="muted" style="font-size:11px;">Sisa kuota: &plusmn;{{ number_format($hokBudget['sisa_kuota_hok'] ?? 0, 0, ',', '.') }} HOK</div>
+                </div>
+                <div class="card-tonal">
+                    <div class="stat-label">Kapasitas Hari Tim</div>
+                    <div style="font-size:1.05rem; font-weight:800;">{{ $hokBudget['estimasi_hari_tim_penuh'] ?? 0 }} Hari</div>
+                    <div class="muted" style="font-size:11px;">{{ $hokBudget['hok_per_sr'] ?? 0 }} HOK / SR</div>
+                </div>
+            </div>
+        @else
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap;">
+                <p class="muted" style="margin:0; font-size:13px;">Masukkan total <strong>Dana Program HAMP</strong> pada Pengaturan untuk menghitung kuota HOK otomatis &amp; memantau sisa dana upah.</p>
+                <a href="{{ route('admin.pengaturan.edit') }}" class="btn btn-tonal btn-sm">Atur Dana HAMP</a>
+            </div>
+        @endif
+    </section>
 
     {{-- Aksi Cepat Admin --}}
     <section class="card">

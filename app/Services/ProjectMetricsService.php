@@ -190,23 +190,50 @@ class ProjectMetricsService
     }
 
     /**
-     * Hitung Rekap HOK unik per tanggal per petugas + estimasi pembayaran upah.
-     * Aturan emas: 1 petugas dengan >1 kegiatan pada tanggal sama = tetap 1 HOK.
+     * Tentukan rentang tanggal "Semua Periode" yang pasti mencakup seluruh absensi SR maupun Jalur Pipa
+     * (termasuk laporan yang diinput dengan tanggal sebelum tanggal_mulai proyek).
      *
-     * @return array{
-     *   rows: Collection<int, array<string, mixed>>,
-     *   grand_total_hok: int,
-     *   grand_total_upah: int,
-     *   grand_total_kegiatan: int,
-     *   start_date: string,
-     *   end_date: string
-     * }
+     * @return array{0: string, 1: string}
      */
-    public function getHokRecap(?string $startDate = null, ?string $endDate = null): array
+    public function resolveAllPeriodRange(?ProjectSetting $setting = null): array
+    {
+        $setting ??= ProjectSetting::current();
+
+        $minActivity = AbsensiKegiatan::query()->min('tanggal');
+        $maxActivity = AbsensiKegiatan::query()->max('tanggal');
+
+        $candidatesStart = array_filter([
+            $setting->tanggal_mulai?->toDateString(),
+            $minActivity ? Carbon::parse((string) $minActivity)->toDateString() : null,
+            now()->startOfMonth()->toDateString(),
+        ]);
+
+        $candidatesEnd = array_filter([
+            now()->endOfMonth()->toDateString(),
+            $maxActivity ? Carbon::parse((string) $maxActivity)->toDateString() : null,
+        ]);
+
+        $start = min($candidatesStart);
+        $end = max($candidatesEnd);
+
+        return [$start, $end];
+    }
+
+    /**
+     * Hitung Rekap HOK unik per tanggal (atau per jenis per tanggal sesuai pengaturan) + estimasi pembayaran upah.
+     * Mencakup seluruh pekerjaan Pemasangan SR maupun Pemasangan Jalur Pipa (galian pipa).
+     *
+     * @return array<string, mixed>
+     */
+    public function getHokRecap(?string $startDate = null, ?string $endDate = null, string $jenis = 'semua'): array
     {
         $setting = ProjectSetting::current();
         $start = $startDate ? Carbon::parse($startDate)->toDateString() : now()->startOfMonth()->toDateString();
         $end = $endDate ? Carbon::parse($endDate)->toDateString() : now()->endOfMonth()->toDateString();
+        $jenis = in_array($jenis, ['semua', AbsensiKegiatan::JENIS_SR, AbsensiKegiatan::JENIS_PIPA], true)
+            ? $jenis
+            : 'semua';
+        $hokMode = $setting->effectiveHokMode();
 
         if ($start > $end) {
             [$start, $end] = [$end, $start];
@@ -219,34 +246,59 @@ class ProjectMetricsService
 
         $records = AbsensiPetugas::query()
             ->with(['kegiatan:id,tanggal,jenis_pekerjaan,penerima_bantuan_id', 'kegiatan.penerimaBantuan:id,nama'])
-            ->whereHas('kegiatan', function ($q) use ($start, $end) {
+            ->whereHas('kegiatan', function ($q) use ($start, $end, $jenis) {
                 $q->whereDate('tanggal', '>=', $start)
                     ->whereDate('tanggal', '<=', $end);
+                if ($jenis !== 'semua') {
+                    $q->where('jenis_pekerjaan', $jenis);
+                }
             })
             ->get();
 
         $groupedByPetugas = $records->groupBy('petugas_id');
 
-        $rows = $petugasList->map(function (Petugas $petugas) use ($groupedByPetugas, $setting) {
+        $rows = $petugasList->map(function (Petugas $petugas) use ($groupedByPetugas, $setting, $hokMode) {
             /** @var Collection<int, AbsensiPetugas> $items */
             $items = $groupedByPetugas->get($petugas->id, collect());
 
-            // Kelompokkan per tanggal unik agar 2 kegiatan di 1 hari tetap dihitung 1 HOK
-            $byDate = $items->groupBy(fn (AbsensiPetugas $ap) => $ap->kegiatan->tanggal->toDateString());
+            $srItems = $items->filter(fn (AbsensiPetugas $ap) => $ap->kegiatan && $ap->kegiatan->isSr());
+            $pipaItems = $items->filter(fn (AbsensiPetugas $ap) => $ap->kegiatan && $ap->kegiatan->isPipa());
 
-            $rincianHarian = $byDate->map(function (Collection $dayItems, string $tanggal) {
-                // Ambil snapshot tarif harian (maksimum bila ada 2 entri pada tanggal sama)
-                $upahHari = (int) $dayItems->max('upah_hok_snapshot');
-                $kegiatanList = $dayItems->map(fn (AbsensiPetugas $ap) => [
+            $hariSr = $srItems->map(fn (AbsensiPetugas $ap) => $ap->kegiatan->tanggal->toDateString())->unique()->count();
+            $hariPipa = $pipaItems->map(fn (AbsensiPetugas $ap) => $ap->kegiatan->tanggal->toDateString())->unique()->count();
+
+            // Kelompokkan sesuai hok_mode:
+            // - per_hari (default): 1 tanggal unik = 1 HOK (meski ada SR + Pipa pada tanggal yang sama)
+            // - per_jenis_per_hari: SR dan Jalur Pipa pada tanggal sama dihitung masing-masing 1 HOK
+            $bySlot = $items
+                ->filter(fn (AbsensiPetugas $ap) => $ap->kegiatan !== null)
+                ->groupBy(function (AbsensiPetugas $ap) use ($hokMode) {
+                    $tgl = $ap->kegiatan->tanggal->toDateString();
+
+                    return $hokMode === ProjectSetting::HOK_MODE_PER_JENIS
+                        ? $tgl . '|' . $ap->kegiatan->jenis_pekerjaan
+                        : $tgl;
+                });
+
+            $rincianHarian = $bySlot->map(function (Collection $slotItems, string $slotKey) {
+                $parts = explode('|', $slotKey);
+                $tanggal = $parts[0];
+                $jenisKey = $parts[1] ?? null;
+
+                // Ambil snapshot tarif harian (maksimum bila ada >1 entri pada slot sama)
+                $upahHari = (int) $slotItems->max('upah_hok_snapshot');
+                $kegiatanList = $slotItems->map(fn (AbsensiPetugas $ap) => [
                     'id' => $ap->kegiatan->id,
                     'jenis' => $ap->kegiatan->jenisLabel(),
+                    'jenis_kode' => $ap->kegiatan->jenis_pekerjaan,
                     'penerima' => $ap->kegiatan->penerimaBantuan?->nama,
                 ])->values()->all();
 
                 return [
                     'tanggal' => $tanggal,
+                    'jenis_key' => $jenisKey,
                     'upah' => $upahHari,
-                    'jumlah_kegiatan' => $dayItems->count(),
+                    'jumlah_kegiatan' => $slotItems->count(),
                     'kegiatan' => $kegiatanList,
                 ];
             })->sortKeysDesc()->values();
@@ -259,13 +311,17 @@ class ProjectMetricsService
                 'tarif_aktif' => $petugas->effectiveUpahHok($setting),
                 'pakai_tarif_default' => $petugas->usesDefaultTarif(),
                 'jumlah_hok' => $jumlahHok,
+                'hari_sr' => $hariSr,
+                'hari_pipa' => $hariPipa,
                 'jumlah_kegiatan' => $items->count(),
+                'jumlah_kegiatan_sr' => $srItems->count(),
+                'jumlah_kegiatan_pipa' => $pipaItems->count(),
                 'estimasi_upah' => $estimasiUpah,
                 'rincian_harian' => $rincianHarian,
             ];
         })->values();
 
-        $dailyActivities = AbsensiKegiatan::query()
+        $dailyQuery = AbsensiKegiatan::query()
             ->with([
                 'penerimaBantuan:id,no_urut_pdf,nama',
                 'petugas:id,nama',
@@ -274,8 +330,13 @@ class ProjectMetricsService
             ->whereDate('tanggal', '>=', $start)
             ->whereDate('tanggal', '<=', $end)
             ->orderByDesc('tanggal')
-            ->orderByDesc('id')
-            ->get()
+            ->orderByDesc('id');
+
+        if ($jenis !== 'semua') {
+            $dailyQuery->where('jenis_pekerjaan', $jenis);
+        }
+
+        $dailyActivities = $dailyQuery->get()
             ->map(function (AbsensiKegiatan $k) {
                 $stages = $k->allTahap();
                 $penerimaLabel = $k->penerimaBantuan
@@ -286,6 +347,7 @@ class ProjectMetricsService
                     'id' => $k->id,
                     'tanggal' => $k->tanggal->toDateString(),
                     'jenis' => $k->jenisLabel(),
+                    'jenis_kode' => $k->jenis_pekerjaan,
                     'is_sr' => $k->isSr(),
                     'target' => $penerimaLabel,
                     'lokasi' => $k->lokasi_titik ?: '-',
@@ -298,14 +360,129 @@ class ProjectMetricsService
                 ];
             })->values();
 
+        // Hitung jumlah kegiatan di luar rentang tanggal filter saat ini agar pengguna sadar bila ada data di bulan/tanggal lain
+        $outsideQuery = AbsensiKegiatan::query()
+            ->where(function ($q) use ($start, $end) {
+                $q->whereDate('tanggal', '<', $start)
+                    ->orWhereDate('tanggal', '>', $end);
+            });
+        if ($jenis !== 'semua') {
+            $outsideQuery->where('jenis_pekerjaan', $jenis);
+        }
+        $outsideRangeCount = $outsideQuery->count();
+
         return [
             'rows' => $rows,
             'daily_activities' => $dailyActivities,
             'grand_total_hok' => (int) $rows->sum('jumlah_hok'),
             'grand_total_upah' => (int) $rows->sum('estimasi_upah'),
             'grand_total_kegiatan' => (int) $rows->sum('jumlah_kegiatan'),
+            'total_kegiatan_sr' => $dailyActivities->where('is_sr', true)->count(),
+            'total_kegiatan_pipa' => $dailyActivities->where('is_sr', false)->count(),
+            'outside_range_count' => $outsideRangeCount,
+            'hok_mode' => $hokMode,
+            'jenis' => $jenis,
             'start_date' => $start,
             'end_date' => $end,
+        ];
+    }
+
+    /**
+     * Hitung Kuota HOK Otomatis, Kapasitas Hari Kerja Tim, dan Kontrol Serapan Anggaran dari Dana Program HAMP.
+     * Hanya digunakan pada Panel Admin dan PDF LPJ Admin.
+     *
+     * @param  array<string, mixed>|null  $dashboardMetrics
+     * @return array<string, mixed>
+     */
+    public function getHokBudgetSummary(?array $dashboardMetrics = null): array
+    {
+        $setting = ProjectSetting::current();
+        $dashboardMetrics ??= $this->getDashboardMetrics();
+
+        [$allStart, $allEnd] = $this->resolveAllPeriodRange($setting);
+        $rekapAll = $this->getHokRecap($allStart, $allEnd, 'semua');
+
+        $activePetugas = Petugas::query()->aktif()->get();
+        $activeCount = $activePetugas->count();
+        $tarifDefault = max(0, (int) $setting->default_upah_hok);
+        $totalTarifHarianTim = (int) $activePetugas->sum(fn (Petugas $p) => $p->effectiveUpahHok($setting));
+        $rataTarifTim = $activeCount > 0
+            ? (int) round($totalTarifHarianTim / $activeCount)
+            : $tarifDefault;
+
+        $paguHok = $setting->effectivePaguHok();
+        $danaProgram = $setting->dana_program_hamp !== null ? (int) $setting->dana_program_hamp : null;
+        $isConfigured = $paguHok !== null && $paguHok > 0;
+        $isPaguManual = $setting->pagu_dana_hok_manual !== null && $setting->pagu_dana_hok_manual > 0;
+        $alokasiNonHok = ($danaProgram !== null && $paguHok !== null)
+            ? max(0, $danaProgram - $paguHok)
+            : null;
+
+        $kuotaStandar = ($isConfigured && $tarifDefault > 0) ? (int) floor($paguHok / $tarifDefault) : null;
+        $kuotaRealistis = ($isConfigured && $rataTarifTim > 0) ? (int) floor($paguHok / $rataTarifTim) : null;
+        $estimasiHariTim = ($isConfigured && $totalTarifHarianTim > 0) ? (int) floor($paguHok / $totalTarifHarianTim) : null;
+
+        $targetSr = max(1, (int) ($dashboardMetrics['target_sr'] ?? 1));
+        $hokPerSr = $kuotaRealistis !== null ? round($kuotaRealistis / $targetSr, 1) : null;
+        $biayaHokPerSr = $isConfigured ? (int) round($paguHok / $targetSr) : null;
+
+        $realisasiUpah = (int) $rekapAll['grand_total_upah'];
+        $realisasiHok = (int) $rekapAll['grand_total_hok'];
+        $sisaDanaHok = $isConfigured ? ($paguHok - $realisasiUpah) : null;
+        $persenSerapan = $isConfigured ? round(($realisasiUpah / $paguHok) * 100, 1) : null;
+        $sisaKuotaHok = ($sisaDanaHok !== null && $rataTarifTim > 0)
+            ? (int) floor(max(0, $sisaDanaHok) / $rataTarifTim)
+            : null;
+
+        $persenProgresSr = (float) ($dashboardMetrics['persen_sr'] ?? 0);
+        $burnRateWarning = $persenSerapan !== null && ($persenSerapan - $persenProgresSr) > 20.0;
+
+        $statusAnggaran = 'belum_diatur';
+        $statusAnggaranLabel = 'Dana Program HAMP belum diisi';
+
+        if ($isConfigured) {
+            if ($realisasiUpah > $paguHok) {
+                $statusAnggaran = 'overbudget';
+                $statusAnggaranLabel = 'Melebihi Pagu HOK';
+            } elseif ($persenSerapan >= 80.0 || $burnRateWarning) {
+                $statusAnggaran = 'waspada';
+                $statusAnggaranLabel = $burnRateWarning
+                    ? 'Waspada: Serapan HOK lebih cepat dari progres SR'
+                    : 'Waspada: Serapan mendekati pagu';
+            } else {
+                $statusAnggaran = 'aman';
+                $statusAnggaranLabel = 'Aman sesuai pagu HOK';
+            }
+        }
+
+        return [
+            'is_configured' => $isConfigured,
+            'dana_program_hamp' => $danaProgram,
+            'persen_alokasi_hok' => $setting->effectivePersenHok(),
+            'is_pagu_manual' => $isPaguManual,
+            'pagu_dana_hok' => $paguHok,
+            'alokasi_non_hok' => $alokasiNonHok,
+            'tarif_default' => $tarifDefault,
+            'jumlah_petugas_aktif' => $activeCount,
+            'total_tarif_harian_tim' => $totalTarifHarianTim,
+            'rata_tarif_tim' => $rataTarifTim,
+            'kuota_hok_standar' => $kuotaStandar,
+            'kuota_hok_realistis' => $kuotaRealistis,
+            'estimasi_hari_tim_penuh' => $estimasiHariTim,
+            'target_sr' => $targetSr,
+            'hok_per_sr' => $hokPerSr,
+            'biaya_hok_per_sr' => $biayaHokPerSr,
+            'realisasi_hok_total' => $realisasiHok,
+            'realisasi_upah_total' => $realisasiUpah,
+            'realisasi_kegiatan_sr' => (int) $rekapAll['total_kegiatan_sr'],
+            'realisasi_kegiatan_pipa' => (int) $rekapAll['total_kegiatan_pipa'],
+            'sisa_dana_hok' => $sisaDanaHok,
+            'persen_serapan' => $persenSerapan,
+            'sisa_kuota_hok' => $sisaKuotaHok,
+            'persen_progres_sr' => $persenProgresSr,
+            'burn_rate_warning' => $burnRateWarning,
+            'status_anggaran' => $statusAnggaran,
+            'status_anggaran_label' => $statusAnggaranLabel,
         ];
     }
 

@@ -227,7 +227,8 @@ class AbsensiController extends Controller
             return $kegiatan;
         });
 
-        $message = 'Absensi dan dokumentasi pekerjaan berhasil disimpan.';
+        $petugasRecorded = count(array_unique($validated['petugas_ids']));
+        $message = "Absensi ({$petugasRecorded} petugas hadir) dan dokumentasi {$kegiatan->jenisLabel()} berhasil disimpan.";
         $warning = null;
 
         if ($kegiatan->isSr() && $photoCount < 5) {

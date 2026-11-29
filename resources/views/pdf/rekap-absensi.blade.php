@@ -191,6 +191,9 @@
                         s/d
                         <strong>{{ \Carbon\Carbon::parse($rekap['end_date'])->translatedFormat('d M Y') }}</strong>
                     </div>
+                    @if(($rekap['jenis'] ?? 'semua') !== 'semua')
+                        <div>Filter: <strong>{{ $rekap['jenis'] === 'sr' ? 'Khusus Pemasangan SR' : 'Khusus Jalur Pipa' }}</strong></div>
+                    @endif
                     <div>Dicetak: {{ $generatedAt->translatedFormat('d M Y, H:i') }} WIB</div>
                 </td>
             </tr>
@@ -225,6 +228,33 @@
             @endif
         </tr>
     </table>
+
+    @if($includeFinancial && ! empty($hokBudget['is_configured']))
+        <table class="meta-table" style="margin-top:-4px;">
+            <tr>
+                <td>
+                    <div class="meta-label">Dana Program HAMP</div>
+                    <div class="meta-value" style="font-size:9.8pt;">{{ $hokBudget['dana_program_hamp'] ? 'Rp ' . number_format($hokBudget['dana_program_hamp'], 0, ',', '.') : '-' }}</div>
+                    <div class="muted">Alokasi HOK: {{ $hokBudget['persen_alokasi_hok'] }}%</div>
+                </td>
+                <td>
+                    <div class="meta-label">Pagu Dana HOK</div>
+                    <div class="meta-value" style="font-size:9.8pt;">Rp {{ number_format($hokBudget['pagu_dana_hok'], 0, ',', '.') }}</div>
+                    <div class="muted">Kuota: {{ number_format($hokBudget['kuota_hok_realistis'] ?? 0, 0, ',', '.') }} HOK</div>
+                </td>
+                <td>
+                    <div class="meta-label">Akumulasi Terpakai (SR+Pipa)</div>
+                    <div class="meta-value" style="font-size:9.8pt;">Rp {{ number_format($hokBudget['realisasi_upah_total'], 0, ',', '.') }}</div>
+                    <div class="muted">{{ $hokBudget['realisasi_hok_total'] }} HOK ({{ $hokBudget['persen_serapan'] }}%)</div>
+                </td>
+                <td>
+                    <div class="meta-label">Sisa Dana HOK</div>
+                    <div class="meta-value" style="font-size:9.8pt; color:{{ $hokBudget['sisa_dana_hok'] < 0 ? '#b3261e' : '#137333' }};">Rp {{ number_format($hokBudget['sisa_dana_hok'], 0, ',', '.') }}</div>
+                    <div class="muted">Sisa &plusmn;{{ number_format($hokBudget['sisa_kuota_hok'] ?? 0, 0, ',', '.') }} HOK &middot; {{ $hokBudget['status_anggaran_label'] }}</div>
+                </td>
+            </tr>
+        </table>
+    @endif
 
     <h2>1. Ringkasan Kehadiran &amp; {{ $includeFinancial ? 'Estimasi Upah HOK' : 'HOK Petugas' }}</h2>
     <table class="data">
@@ -261,7 +291,12 @@
                             <div class="muted">{{ $row['pakai_tarif_default'] ? 'Default' : 'Khusus' }}</div>
                         </td>
                     @endif
-                    <td class="text-center"><strong>{{ $row['jumlah_hok'] }}</strong></td>
+                    <td class="text-center">
+                        <strong>{{ $row['jumlah_hok'] }}</strong>
+                        @if(($row['hari_sr'] ?? 0) > 0 || ($row['hari_pipa'] ?? 0) > 0)
+                            <div class="muted">SR:{{ $row['hari_sr'] }} / Pipa:{{ $row['hari_pipa'] }}</div>
+                        @endif
+                    </td>
                     <td class="text-center">{{ $row['jumlah_kegiatan'] }}</td>
                     <td>
                         @if($row['rincian_harian']->isNotEmpty())
@@ -354,7 +389,13 @@
     </table>
 
     <div class="note-box">
-        <strong>Catatan Perhitungan HOK:</strong> Apabila seorang petugas mengikuti lebih dari satu pekerjaan pada tanggal yang sama, kehadiran pada tanggal tersebut tetap dihitung sebagai <strong>1 HOK</strong>. Dokumen ini dibuat langsung oleh sistem {{ $setting->nama_proyek }} dan sah sebagai lampiran laporan pertanggungjawaban.
+        <strong>Catatan Perhitungan HOK:</strong>
+        @if(($rekap['hok_mode'] ?? 'per_hari') === \App\Models\ProjectSetting::HOK_MODE_PER_JENIS)
+            Mode aktif adalah <strong>Terpisah per Jenis Pekerjaan</strong> (Pemasangan SR dan Pemasangan Jalur Pipa pada tanggal yang sama dihitung masing-masing 1 HOK).
+        @else
+            Mode aktif adalah <strong>1 Hari = 1 HOK</strong> (Pemasangan SR maupun Jalur Pipa sama-sama dihitung HOK penuh; apabila petugas mengikuti keduanya pada tanggal yang sama, tetap dihitung <strong>1 HOK</strong> untuk tanggal tersebut).
+        @endif
+        Dokumen ini dibuat langsung oleh sistem {{ $setting->nama_proyek }} dan sah sebagai lampiran laporan pertanggungjawaban.
     </div>
 
     <table class="sign-table">

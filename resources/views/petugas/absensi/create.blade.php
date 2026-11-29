@@ -143,7 +143,7 @@
                     </div>
                     <div class="form-group">
                         <label class="form-label" for="panjangPipaInput">Panjang Pipa Terpasang (Meter, Opsional)</label>
-                        <input id="panjangPipaInput" type="number" name="panjang_pipa_meter" inputmode="decimal" step="0.1" min="0" class="form-control" placeholder="Contoh: 120">
+                        <input id="panjangPipaInput" type="number" name="panjang_pipa_meter" inputmode="decimal" step="any" min="0" class="form-control" placeholder="Contoh: 120">
                     </div>
                 </div>
             </div>
@@ -345,8 +345,33 @@
             document.querySelectorAll('.jenis-card').forEach((c) => {
                 c.classList.toggle('is-selected', c.querySelector('input').checked);
             });
+            // Jika petugas sempat mengunggah foto lalu berpindah SR <-> Pipa, selaraskan tahap foto agar valid
+            const allowed = getStageOptions();
+            processedPhotos.forEach((p, idx) => {
+                if (!allowed.includes(p.stage)) {
+                    p.stage = allowed[idx % allowed.length] || allowed[0];
+                }
+            });
             saveDraft();
         });
+    });
+
+    // Pastikan tombol Back browser HP (bfcache) tidak memakai idempotency_key lama yang sudah tersimpan
+    function regenerateIdempotencyKey() {
+        const keyInput = document.getElementById('idempotencyKey');
+        if (!keyInput) return;
+        if (window.crypto && typeof window.crypto.randomUUID === 'function') {
+            keyInput.value = window.crypto.randomUUID();
+        } else {
+            keyInput.value = 'hamp-' + Date.now() + '-' + Math.random().toString(36).slice(2, 10);
+        }
+    }
+    window.addEventListener('pageshow', (event) => {
+        if (event.persisted) {
+            isSubmitting = false;
+            submitBtn.disabled = false;
+            regenerateIdempotencyKey();
+        }
     });
 
     document.querySelectorAll('input[name="status_sr_hasil"]').forEach((r) => {
@@ -928,6 +953,12 @@
         barEl.style.width = '35%';
 
         const formData = new FormData(document.getElementById('absensiWizardForm'));
+        // Pastikan daftar petugas hadir selalu tersinkron eksplisit meski Langkah 1 disembunyikan (khususnya alur Jalur Pipa)
+        formData.delete('petugas_ids[]');
+        const { checked: selectedPetugas } = getSelectedPetugas();
+        selectedPetugas.forEach((p) => {
+            formData.append('petugas_ids[]', p.id);
+        });
         processedPhotos.forEach((p) => {
             formData.append('photos[]', p.file, p.file.name);
             formData.append('photo_stages[]', p.stage || '');

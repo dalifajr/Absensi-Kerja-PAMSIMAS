@@ -87,6 +87,119 @@
                 <div class="form-help">Digunakan bagi seluruh petugas yang tidak memiliki tarif HOK khusus.</div>
             </div>
 
+            <div class="form-group">
+                <label class="form-label" for="hok_mode">Aturan Hitung HOK Jika Pekerja Ikut SR &amp; Jalur Pipa di Tanggal Sama</label>
+                <select id="hok_mode" name="hok_mode" class="form-select">
+                    <option value="per_hari" @selected(old('hok_mode', $setting->effectiveHokMode()) === 'per_hari')>
+                        1 Hari = 1 HOK (Gabungan SR &amp; Jalur Pipa di tanggal sama tetap 1 HOK — Standar Padat Karya)
+                    </option>
+                    <option value="per_jenis_per_hari" @selected(old('hok_mode', $setting->effectiveHokMode()) === 'per_jenis_per_hari')>
+                        Terpisah per Jenis Pekerjaan (SR &amp; Jalur Pipa di tanggal sama dihitung masing-masing 1 HOK)
+                    </option>
+                </select>
+                <div class="form-help">Catatan: Untuk pekerjaan Jalur Pipa (galian pipa) pada tanggal tersendiri, HOK selalu terhitung penuh di kedua mode.</div>
+            </div>
+
+            {{-- Dana Program HAMP & Kalkulator HOK Otomatis --}}
+            <div class="card-tonal" style="border:1px solid #bfd3f2; margin-bottom:16px;">
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:10px;">
+                    <div>
+                        <div style="font-weight:800; font-size:15px; color:var(--primary);">Dana Program HAMP &amp; Kalkulator HOK Otomatis</div>
+                        <div class="muted" style="font-size:12px;">Hanya tampil di Panel Admin &amp; PDF LPJ Admin (tidak terlihat publik / petugas).</div>
+                    </div>
+                </div>
+
+                <div class="grid-2">
+                    <div class="form-group">
+                        <label class="form-label" for="dana_program_hamp">Total Dana Program HAMP (Rp)</label>
+                        <input id="dana_program_hamp" type="number" name="dana_program_hamp" inputmode="numeric" min="0" step="1" class="form-control" style="background:#ffffff;" value="{{ old('dana_program_hamp', $setting->dana_program_hamp) }}" placeholder="Contoh: 250000000">
+                        @error('dana_program_hamp')
+                            <div style="color:var(--error); font-size:12px; margin-top:4px;">{{ $message }}</div>
+                        @enderror
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label" for="persen_alokasi_hok">Porsi Alokasi HOK (%)</label>
+                        <input id="persen_alokasi_hok" type="number" name="persen_alokasi_hok" inputmode="decimal" min="0" max="100" step="0.5" class="form-control" style="background:#ffffff;" value="{{ old('persen_alokasi_hok', $setting->persen_alokasi_hok ?? 25) }}">
+                        <div class="chip-row" style="margin-top:6px;">
+                            <button type="button" class="chip hok-pct-chip" data-pct="20">20%</button>
+                            <button type="button" class="chip hok-pct-chip" data-pct="25">25%</button>
+                            <button type="button" class="chip hok-pct-chip" data-pct="30">30%</button>
+                            <button type="button" class="chip hok-pct-chip" data-pct="35">35%</button>
+                        </div>
+                        @error('persen_alokasi_hok')
+                            <div style="color:var(--error); font-size:12px; margin-top:4px;">{{ $message }}</div>
+                        @enderror
+                    </div>
+                </div>
+
+                <div class="form-group">
+                    <label class="form-label" for="pagu_dana_hok_manual">Pagu Dana HOK Manual Sesuai RAB (Rp, Opsional)</label>
+                    <input id="pagu_dana_hok_manual" type="number" name="pagu_dana_hok_manual" inputmode="numeric" min="0" step="1" class="form-control" style="background:#ffffff;" value="{{ old('pagu_dana_hok_manual', $setting->pagu_dana_hok_manual) }}" placeholder="Kosongkan untuk hitung otomatis dari Dana Program x % HOK">
+                    @error('pagu_dana_hok_manual')
+                        <div style="color:var(--error); font-size:12px; margin-top:4px;">{{ $message }}</div>
+                    @enderror
+                </div>
+
+                {{-- Panel Hasil Hitung Otomatis (Live Preview) --}}
+                <div id="hokAutoResultBox" class="card" style="background:#ffffff; padding:12px; margin-bottom:10px;">
+                    <div style="font-size:12px; font-weight:700; color:var(--primary); margin-bottom:8px;">HASIL KALKULASI HOK OTOMATIS</div>
+                    <div class="grid-stats" style="grid-template-columns: repeat(2, minmax(0, 1fr)); gap:8px;">
+                        <div class="card-tonal" style="padding:10px;">
+                            <div class="stat-label">Pagu Dana HOK</div>
+                            <div id="calcPaguHok" style="font-size:1.05rem; font-weight:800; color:var(--primary);">
+                                {{ $hokBudget['is_configured'] ? 'Rp ' . number_format($hokBudget['pagu_dana_hok'], 0, ',', '.') : '-' }}
+                            </div>
+                            <div id="calcNonHok" class="muted" style="font-size:11px;">
+                                {{ $hokBudget['alokasi_non_hok'] !== null ? 'Material/BOP: Rp ' . number_format($hokBudget['alokasi_non_hok'], 0, ',', '.') : 'Isi Dana HAMP di atas' }}
+                            </div>
+                        </div>
+                        <div class="card-tonal" style="padding:10px;">
+                            <div class="stat-label">Kuota HOK Otomatis</div>
+                            <div id="calcKuotaRealistis" style="font-size:1.05rem; font-weight:800; color:var(--tertiary);">
+                                {{ $hokBudget['kuota_hok_realistis'] !== null ? number_format($hokBudget['kuota_hok_realistis'], 0, ',', '.') . ' HOK' : '-' }}
+                            </div>
+                            <div id="calcKuotaStandar" class="muted" style="font-size:11px;">
+                                {{ $hokBudget['kuota_hok_standar'] !== null ? 'Standar default: ' . number_format($hokBudget['kuota_hok_standar'], 0, ',', '.') . ' HOK' : 'Memperhitungkan tarif khusus tim' }}
+                            </div>
+                        </div>
+                        <div class="card-tonal" style="padding:10px;">
+                            <div class="stat-label">Kapasitas Hari Tim Penuh</div>
+                            <div id="calcHariTim" style="font-size:1rem; font-weight:800;">
+                                {{ $hokBudget['estimasi_hari_tim_penuh'] !== null ? $hokBudget['estimasi_hari_tim_penuh'] . ' Hari Kerja' : '-' }}
+                            </div>
+                            <div class="muted" style="font-size:11px;">
+                                Tim aktif: {{ $hokBudget['jumlah_petugas_aktif'] }} org (rata-rata Rp {{ number_format($hokBudget['rata_tarif_tim'], 0, ',', '.') }}/HOK)
+                            </div>
+                        </div>
+                        <div class="card-tonal" style="padding:10px;">
+                            <div class="stat-label">Alokasi per Titik SR</div>
+                            <div id="calcPerSr" style="font-size:1rem; font-weight:800;">
+                                {{ $hokBudget['hok_per_sr'] !== null ? $hokBudget['hok_per_sr'] . ' HOK / SR' : '-' }}
+                            </div>
+                            <div id="calcBiayaSr" class="muted" style="font-size:11px;">
+                                {{ $hokBudget['biaya_hok_per_sr'] !== null ? 'Rp ' . number_format($hokBudget['biaya_hok_per_sr'], 0, ',', '.') . ' / SR (target ' . $hokBudget['target_sr'] . ' SR)' : 'Target ' . $hokBudget['target_sr'] . ' SR' }}
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                {{-- Simulasi Rekomendasi Tarif HOK dari Target Jumlah HOK --}}
+                <details style="font-size:13px;">
+                    <summary style="cursor:pointer; font-weight:700; color:var(--primary);">Simulasi: Hitung Rekomendasi Tarif HOK dari Target HOK</summary>
+                    <div style="margin-top:10px; display:flex; flex-wrap:wrap; gap:8px; align-items:flex-end;">
+                        <div style="flex:1; min-width:160px;">
+                            <label class="form-label" for="simTargetHok" style="font-size:12px;">Target Total HOK (Hari-Orang)</label>
+                            <input id="simTargetHok" type="number" inputmode="numeric" min="1" class="form-control" style="background:#ffffff;" placeholder="Contoh: 500">
+                        </div>
+                        <div style="flex:1; min-width:170px;">
+                            <div class="muted" style="font-size:11px;">Rekomendasi Tarif HOK/Hari:</div>
+                            <div id="simRekomendasiTarif" style="font-weight:800; font-size:15px; color:var(--tertiary);">-</div>
+                        </div>
+                        <button type="button" id="applyRekomendasiTarifBtn" class="btn btn-tonal btn-sm" disabled>Terapkan ke Tarif Default</button>
+                    </div>
+                </details>
+            </div>
+
             {{-- Checkbox Ubah HOK Default Historis --}}
             <div class="card" style="background:var(--warning-container); border-color:#f4c48b; margin-bottom:16px;">
                 <label style="display:flex; align-items:flex-start; gap:10px; cursor:pointer;">
@@ -175,5 +288,102 @@ const dateWrap = document.getElementById('histDefaultDateWrap');
 cbHist?.addEventListener('change', () => {
     dateWrap.style.display = cbHist.checked ? 'block' : 'none';
 });
+
+// Live Kalkulator HOK Otomatis dari Dana Program HAMP
+(function () {
+    const danaInput = document.getElementById('dana_program_hamp');
+    const pctInput = document.getElementById('persen_alokasi_hok');
+    const manualInput = document.getElementById('pagu_dana_hok_manual');
+    const tarifInput = document.getElementById('default_upah_hok');
+    const targetSrInput = document.getElementById('target_sr');
+    const simTargetHok = document.getElementById('simTargetHok');
+    const simResultEl = document.getElementById('simRekomendasiTarif');
+    const applyBtn = document.getElementById('applyRekomendasiTarifBtn');
+
+    const TEAM_COUNT = {{ (int) $hokBudget['jumlah_petugas_aktif'] }};
+    const TEAM_AVG_DIFF = {{ (int) ($hokBudget['rata_tarif_tim'] - $hokBudget['tarif_default']) }};
+    const DEFAULT_TARGET_SR = {{ (int) $hokBudget['target_sr'] }};
+    let latestRecTarif = 0;
+
+    function fmtRp(n) {
+        return 'Rp ' + Math.round(n).toLocaleString('id-ID');
+    }
+
+    function computePagu() {
+        const dana = Math.max(0, Number(danaInput?.value || 0));
+        const pct = Math.max(0, Math.min(100, Number(pctInput?.value || 0)));
+        const manual = Math.max(0, Number(manualInput?.value || 0));
+        const pagu = manual > 0 ? manual : (dana > 0 ? Math.round(dana * pct / 100) : 0);
+        return { dana, pct, manual, pagu };
+    }
+
+    function recalc() {
+        const { dana, pagu } = computePagu();
+        const tarifDef = Math.max(0, Number(tarifInput?.value || 0));
+        const avgTarif = TEAM_COUNT > 0 ? Math.max(1, tarifDef + TEAM_AVG_DIFF) : tarifDef;
+        const dailyTeamCost = TEAM_COUNT > 0 ? avgTarif * TEAM_COUNT : 0;
+        const targetSr = Math.max(1, Number(targetSrInput?.value || DEFAULT_TARGET_SR));
+
+        const elPagu = document.getElementById('calcPaguHok');
+        const elNonHok = document.getElementById('calcNonHok');
+        const elKuotaReal = document.getElementById('calcKuotaRealistis');
+        const elKuotaStd = document.getElementById('calcKuotaStandar');
+        const elHariTim = document.getElementById('calcHariTim');
+        const elPerSr = document.getElementById('calcPerSr');
+        const elBiayaSr = document.getElementById('calcBiayaSr');
+
+        if (pagu <= 0) {
+            elPagu.textContent = '-';
+            elNonHok.textContent = 'Isi Dana HAMP atau Pagu Manual di atas';
+            elKuotaReal.textContent = '-';
+            elKuotaStd.textContent = 'Memperhitungkan tarif khusus tim';
+            elHariTim.textContent = '-';
+            elPerSr.textContent = '-';
+            elBiayaSr.textContent = 'Target ' + targetSr + ' SR';
+        } else {
+            elPagu.textContent = fmtRp(pagu);
+            elNonHok.textContent = dana > 0 ? ('Material/BOP: ' + fmtRp(Math.max(0, dana - pagu))) : 'Mode pagu manual';
+            const kStd = tarifDef > 0 ? Math.floor(pagu / tarifDef) : 0;
+            const kReal = avgTarif > 0 ? Math.floor(pagu / avgTarif) : 0;
+            const hariTim = dailyTeamCost > 0 ? Math.floor(pagu / dailyTeamCost) : 0;
+            elKuotaReal.textContent = kReal.toLocaleString('id-ID') + ' HOK';
+            elKuotaStd.textContent = 'Standar default: ' + kStd.toLocaleString('id-ID') + ' HOK';
+            elHariTim.textContent = dailyTeamCost > 0 ? (hariTim.toLocaleString('id-ID') + ' Hari Kerja') : '-';
+            elPerSr.textContent = (kReal / targetSr).toFixed(1) + ' HOK / SR';
+            elBiayaSr.textContent = fmtRp(pagu / targetSr) + ' / SR (target ' + targetSr + ' SR)';
+        }
+
+        const simHok = Math.max(0, Number(simTargetHok?.value || 0));
+        if (pagu > 0 && simHok > 0) {
+            latestRecTarif = Math.floor((pagu / simHok) / 1000) * 1000;
+            simResultEl.textContent = latestRecTarif > 0 ? (fmtRp(latestRecTarif) + ' / HOK') : fmtRp(Math.floor(pagu / simHok));
+            applyBtn.disabled = latestRecTarif <= 0;
+        } else {
+            latestRecTarif = 0;
+            simResultEl.textContent = '-';
+            applyBtn.disabled = true;
+        }
+    }
+
+    document.querySelectorAll('.hok-pct-chip').forEach((btn) => {
+        btn.addEventListener('click', () => {
+            if (pctInput) pctInput.value = btn.dataset.pct;
+            if (manualInput) manualInput.value = '';
+            recalc();
+        });
+    });
+
+    applyBtn?.addEventListener('click', () => {
+        if (latestRecTarif > 0 && tarifInput) {
+            tarifInput.value = String(latestRecTarif);
+            recalc();
+        }
+    });
+
+    [danaInput, pctInput, manualInput, tarifInput, targetSrInput, simTargetHok].forEach((el) => {
+        el?.addEventListener('input', recalc);
+    });
+    recalc();
+})();
 </script>
 @endpush

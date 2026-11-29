@@ -13,13 +13,24 @@
             </p>
         </div>
         <div style="display:flex; gap:8px; flex-wrap:wrap;">
-            <a href="{{ route('petugas.rekap.pdf', ['start_date' => $rekap['start_date'], 'end_date' => $rekap['end_date']]) }}" class="btn btn-primary btn-sm">Download PDF</a>
-            <a href="{{ route('petugas.rekap.pdf', ['start_date' => $rekap['start_date'], 'end_date' => $rekap['end_date'], 'mode' => 'preview']) }}" target="_blank" rel="noopener" class="btn btn-outlined btn-sm">Pratinjau PDF</a>
+            <a href="{{ route('petugas.rekap.pdf', ['start_date' => $rekap['start_date'], 'end_date' => $rekap['end_date'], 'jenis' => $rekap['jenis']]) }}" class="btn btn-primary btn-sm">Download PDF</a>
+            <a href="{{ route('petugas.rekap.pdf', ['start_date' => $rekap['start_date'], 'end_date' => $rekap['end_date'], 'jenis' => $rekap['jenis'], 'mode' => 'preview']) }}" target="_blank" rel="noopener" class="btn btn-outlined btn-sm">Pratinjau PDF</a>
         </div>
     </div>
 
     <section class="card">
+        <div class="chip-row" style="margin-bottom:10px;">
+            <a href="{{ route('petugas.rekap', ['jenis' => $rekap['jenis']]) }}" class="chip">Bulan Ini</a>
+            <a href="{{ route('petugas.rekap', ['preset' => 'minggu', 'jenis' => $rekap['jenis']]) }}" class="chip">Minggu Ini</a>
+            <a href="{{ route('petugas.rekap', ['preset' => 'semua', 'jenis' => $rekap['jenis']]) }}" class="chip">Semua Periode</a>
+        </div>
+        <div class="chip-row" style="margin-bottom:12px;">
+            <a href="{{ route('petugas.rekap', ['start_date' => $rekap['start_date'], 'end_date' => $rekap['end_date'], 'jenis' => 'semua']) }}" class="chip {{ $rekap['jenis'] === 'semua' ? 'is-active' : '' }}">Semua Pekerjaan</a>
+            <a href="{{ route('petugas.rekap', ['start_date' => $rekap['start_date'], 'end_date' => $rekap['end_date'], 'jenis' => 'sr']) }}" class="chip {{ $rekap['jenis'] === 'sr' ? 'is-active' : '' }}">Pemasangan SR</a>
+            <a href="{{ route('petugas.rekap', ['start_date' => $rekap['start_date'], 'end_date' => $rekap['end_date'], 'jenis' => 'pipa']) }}" class="chip {{ $rekap['jenis'] === 'pipa' ? 'is-active' : '' }}">Jalur Pipa</a>
+        </div>
         <form method="GET" action="{{ route('petugas.rekap') }}" class="grid-2" style="align-items:end;">
+            <input type="hidden" name="jenis" value="{{ $rekap['jenis'] }}">
             <div class="form-group" style="margin-bottom:0;">
                 <label class="form-label" for="p_start">Dari Tanggal</label>
                 <input id="p_start" type="date" name="start_date" class="form-control" value="{{ $rekap['start_date'] }}">
@@ -31,6 +42,13 @@
             <button type="submit" class="btn btn-primary btn-full" style="grid-column:1 / -1;">Tampilkan Rekap</button>
         </form>
     </section>
+
+    @if($rekap['outside_range_count'] > 0)
+        <div class="alert alert-warning" style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap;">
+            <span>Ada <strong>{{ $rekap['outside_range_count'] }} laporan kegiatan lain</strong> di luar rentang tanggal ini.</span>
+            <a href="{{ route('petugas.rekap', ['preset' => 'semua', 'jenis' => $rekap['jenis']]) }}" class="btn btn-tonal btn-sm">Semua Periode</a>
+        </div>
+    @endif
 
     <div class="card-primary-tonal" style="display:flex; justify-content:space-between; align-items:center; gap:12px;">
         <div>
@@ -65,7 +83,12 @@
                             <td>{{ $i + 1 }}</td>
                             <td class="sticky-col"><strong>{{ $row['petugas']->nama }}</strong></td>
                             <td>{{ $row['petugas']->jabatan ?: '-' }}</td>
-                            <td style="text-align:center;"><span class="badge badge-primary">{{ $row['jumlah_hok'] }} Hari</span></td>
+                            <td style="text-align:center;">
+                                <span class="badge badge-primary">{{ $row['jumlah_hok'] }} Hari</span>
+                                @if($row['hari_sr'] > 0 || $row['hari_pipa'] > 0)
+                                    <div class="muted" style="font-size:11px; margin-top:2px;">SR: {{ $row['hari_sr'] }} &middot; Pipa: {{ $row['hari_pipa'] }}</div>
+                                @endif
+                            </td>
                             <td style="text-align:center;">{{ $row['jumlah_kegiatan'] }}</td>
                             <td class="wrap-cell" style="font-size:12px;">
                                 @if($row['rincian_harian']->isNotEmpty())

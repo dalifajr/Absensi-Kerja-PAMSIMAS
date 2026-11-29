@@ -16,7 +16,9 @@ class AdminDashboardController extends Controller
             now()->startOfMonth()->toDateString(),
             now()->endOfMonth()->toDateString()
         );
-        $rekapTotal = $metricsService->getHokRecap('2020-01-01', now()->addYear()->toDateString());
+        [$allStart, $allEnd] = $metricsService->resolveAllPeriodRange($metrics['setting']);
+        $rekapTotal = $metricsService->getHokRecap($allStart, $allEnd);
+        $hokBudget = $metricsService->getHokBudgetSummary($metrics);
 
         $recentActivities = AbsensiKegiatan::query()
             ->with(['penerimaBantuan:id,nama', 'petugas:id,nama'])
@@ -30,6 +32,7 @@ class AdminDashboardController extends Controller
             'metrics' => $metrics,
             'rekapBulanIni' => $rekapBulanIni,
             'rekapTotal' => $rekapTotal,
+            'hokBudget' => $hokBudget,
             'recentActivities' => $recentActivities,
         ]);
     }

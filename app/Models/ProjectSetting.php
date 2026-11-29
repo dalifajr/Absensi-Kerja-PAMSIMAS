@@ -8,6 +8,9 @@ use Throwable;
 
 class ProjectSetting extends Model
 {
+    public const HOK_MODE_PER_HARI = 'per_hari';
+    public const HOK_MODE_PER_JENIS = 'per_jenis_per_hari';
+
     protected $fillable = [
         'nama_proyek',
         'desa_default',
@@ -17,6 +20,10 @@ class ProjectSetting extends Model
         'tanggal_mulai',
         'target_selesai',
         'default_upah_hok',
+        'dana_program_hamp',
+        'persen_alokasi_hok',
+        'pagu_dana_hok_manual',
+        'hok_mode',
         'petugas_pin_encrypted',
         'pin_version',
         'pin_updated_at',
@@ -30,6 +37,9 @@ class ProjectSetting extends Model
             'tanggal_mulai' => 'date',
             'target_selesai' => 'date',
             'default_upah_hok' => 'integer',
+            'dana_program_hamp' => 'integer',
+            'persen_alokasi_hok' => 'float',
+            'pagu_dana_hok_manual' => 'integer',
             'pin_version' => 'integer',
             'pin_updated_at' => 'datetime',
         ];
@@ -52,6 +62,10 @@ class ProjectSetting extends Model
             'tanggal_mulai' => now()->toDateString(),
             'target_selesai' => now()->addMonths(3)->toDateString(),
             'default_upah_hok' => 100000,
+            'dana_program_hamp' => null,
+            'persen_alokasi_hok' => 25.00,
+            'pagu_dana_hok_manual' => null,
+            'hok_mode' => self::HOK_MODE_PER_HARI,
             'petugas_pin_encrypted' => Crypt::encryptString('2026'),
             'pin_version' => 1,
             'pin_updated_at' => now(),
@@ -87,5 +101,47 @@ class ProjectSetting extends Model
         }
 
         return $totalPenerimaCount ?? PenerimaBantuan::query()->count();
+    }
+
+    /**
+     * Pagu Dana Upah HOK aktif (Rp): prioritas nominal manual dari RAB, jika kosong dihitung dari Dana Program HAMP x Persen HOK.
+     */
+    public function effectivePaguHok(): ?int
+    {
+        if ($this->pagu_dana_hok_manual !== null && $this->pagu_dana_hok_manual > 0) {
+            return (int) $this->pagu_dana_hok_manual;
+        }
+
+        if ($this->dana_program_hamp !== null && $this->dana_program_hamp > 0) {
+            $persen = max(0.0, min(100.0, (float) ($this->persen_alokasi_hok ?? 25.0)));
+
+            return (int) round($this->dana_program_hamp * ($persen / 100));
+        }
+
+        return null;
+    }
+
+    /**
+     * Persentase efektif porsi HOK terhadap Dana Program HAMP.
+     */
+    public function effectivePersenHok(): ?float
+    {
+        $pagu = $this->effectivePaguHok();
+        if ($pagu === null) {
+            return null;
+        }
+
+        if ($this->dana_program_hamp !== null && $this->dana_program_hamp > 0) {
+            return round(($pagu / $this->dana_program_hamp) * 100, 2);
+        }
+
+        return $this->persen_alokasi_hok !== null ? round((float) $this->persen_alokasi_hok, 2) : null;
+    }
+
+    public function effectiveHokMode(): string
+    {
+        return $this->hok_mode === self::HOK_MODE_PER_JENIS
+            ? self::HOK_MODE_PER_JENIS
+            : self::HOK_MODE_PER_HARI;
     }
 }

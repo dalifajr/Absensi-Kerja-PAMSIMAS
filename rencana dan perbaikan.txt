@@ -1,4 +1,4 @@
-perbaiki modul ekspor csv dan cetak pdf. karena modul tersebut hanya mengeprint hasil screenshoot laman saja. bukan membuat dokumen rapih.
+saya ingin kamu tambahkan juga fitur untuk menghitung HOK secara otomatis dengan menginputkan dana program HAMP.
 
 BACA!!! CATATAN UNTUK KAMU:
 - selalu memberikan /plan ke saya untuk saya review terlebih dahulu.

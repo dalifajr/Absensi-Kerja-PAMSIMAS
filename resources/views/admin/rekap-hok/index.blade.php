@@ -13,19 +13,25 @@
             </p>
         </div>
         <div class="no-print" style="display:flex; gap:8px; flex-wrap:wrap;">
-            <a href="{{ route('admin.rekap-hok.pdf', ['start_date' => $rekap['start_date'], 'end_date' => $rekap['end_date']]) }}" class="btn btn-primary btn-sm">Download PDF</a>
-            <a href="{{ route('admin.rekap-hok.pdf', ['start_date' => $rekap['start_date'], 'end_date' => $rekap['end_date'], 'mode' => 'preview']) }}" target="_blank" rel="noopener" class="btn btn-outlined btn-sm">Pratinjau PDF</a>
+            <a href="{{ route('admin.rekap-hok.pdf', ['start_date' => $rekap['start_date'], 'end_date' => $rekap['end_date'], 'jenis' => $rekap['jenis']]) }}" class="btn btn-primary btn-sm">Download PDF</a>
+            <a href="{{ route('admin.rekap-hok.pdf', ['start_date' => $rekap['start_date'], 'end_date' => $rekap['end_date'], 'jenis' => $rekap['jenis'], 'mode' => 'preview']) }}" target="_blank" rel="noopener" class="btn btn-outlined btn-sm">Pratinjau PDF</a>
         </div>
     </div>
 
-    {{-- Filter Rentang Tanggal --}}
+    {{-- Filter Rentang Tanggal & Jenis Pekerjaan --}}
     <section class="card no-print">
+        <div class="chip-row" style="margin-bottom:10px;">
+            <a href="{{ route('admin.rekap-hok.index', ['jenis' => $rekap['jenis']]) }}" class="chip">Bulan Ini</a>
+            <a href="{{ route('admin.rekap-hok.index', ['preset' => 'minggu', 'jenis' => $rekap['jenis']]) }}" class="chip">Minggu Ini</a>
+            <a href="{{ route('admin.rekap-hok.index', ['preset' => 'semua', 'jenis' => $rekap['jenis']]) }}" class="chip">Semua Periode</a>
+        </div>
         <div class="chip-row" style="margin-bottom:12px;">
-            <a href="{{ route('admin.rekap-hok.index') }}" class="chip">Bulan Ini</a>
-            <a href="{{ route('admin.rekap-hok.index', ['preset' => 'minggu']) }}" class="chip">Minggu Ini</a>
-            <a href="{{ route('admin.rekap-hok.index', ['preset' => 'semua']) }}" class="chip">Sejak Awal Proyek</a>
+            <a href="{{ route('admin.rekap-hok.index', ['start_date' => $rekap['start_date'], 'end_date' => $rekap['end_date'], 'jenis' => 'semua']) }}" class="chip {{ $rekap['jenis'] === 'semua' ? 'is-active' : '' }}">Semua Pekerjaan</a>
+            <a href="{{ route('admin.rekap-hok.index', ['start_date' => $rekap['start_date'], 'end_date' => $rekap['end_date'], 'jenis' => 'sr']) }}" class="chip {{ $rekap['jenis'] === 'sr' ? 'is-active' : '' }}">Khusus Pemasangan SR</a>
+            <a href="{{ route('admin.rekap-hok.index', ['start_date' => $rekap['start_date'], 'end_date' => $rekap['end_date'], 'jenis' => 'pipa']) }}" class="chip {{ $rekap['jenis'] === 'pipa' ? 'is-active' : '' }}">Khusus Jalur Pipa</a>
         </div>
         <form method="GET" action="{{ route('admin.rekap-hok.index') }}" class="grid-2" style="align-items:end;">
+            <input type="hidden" name="jenis" value="{{ $rekap['jenis'] }}">
             <div class="form-group" style="margin-bottom:0;">
                 <label class="form-label" for="start_date">Dari Tanggal</label>
                 <input id="start_date" type="date" name="start_date" class="form-control" value="{{ $rekap['start_date'] }}">
@@ -37,6 +43,45 @@
             <button type="submit" class="btn btn-primary btn-full" style="grid-column: 1 / -1;">Terapkan Periode</button>
         </form>
     </section>
+
+    @if($rekap['outside_range_count'] > 0)
+        <div class="alert alert-warning no-print" style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap;">
+            <span>Ada <strong>{{ $rekap['outside_range_count'] }} laporan kegiatan lain</strong> di luar rentang tanggal filter ini.</span>
+            <a href="{{ route('admin.rekap-hok.index', ['preset' => 'semua', 'jenis' => $rekap['jenis']]) }}" class="btn btn-tonal btn-sm">Tampilkan Semua Periode</a>
+        </div>
+    @endif
+
+    {{-- Kontrol Pagu Dana HOK (HAMP) --}}
+    @if($hokBudget['is_configured'])
+        @php
+            $bClass = match($hokBudget['status_anggaran']) {
+                'aman' => 'badge-selesai',
+                'waspada' => 'badge-progres',
+                'overbudget' => 'badge-danger',
+                default => 'badge-neutral',
+            };
+        @endphp
+        <section class="card">
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:8px;">
+                <div>
+                    <div style="font-weight:800; font-size:14px;">Kontrol Pagu Dana HOK (Akumulasi Proyek)</div>
+                    <div class="muted" style="font-size:12px;">
+                        Dana HAMP: {{ $hokBudget['dana_program_hamp'] ? 'Rp ' . number_format($hokBudget['dana_program_hamp'], 0, ',', '.') : '-' }}
+                        &middot; Pagu HOK ({{ $hokBudget['persen_alokasi_hok'] }}%): <strong>Rp {{ number_format($hokBudget['pagu_dana_hok'], 0, ',', '.') }}</strong>
+                        &middot; Kuota: <strong>{{ number_format($hokBudget['kuota_hok_realistis'] ?? 0, 0, ',', '.') }} HOK</strong>
+                    </div>
+                </div>
+                <span class="badge {{ $bClass }}">{{ $hokBudget['status_anggaran_label'] }}</span>
+            </div>
+            <div class="progress-track" style="margin-bottom:8px;">
+                <div class="progress-fill {{ $hokBudget['status_anggaran'] === 'aman' ? 'is-success' : '' }}" style="width: {{ min(100, (float) $hokBudget['persen_serapan']) }}%; {{ $hokBudget['status_anggaran'] === 'overbudget' ? 'background:var(--error);' : ($hokBudget['status_anggaran'] === 'waspada' ? 'background:#d97706;' : '') }}"></div>
+            </div>
+            <div style="display:flex; justify-content:space-between; font-size:12px; flex-wrap:wrap; gap:8px;">
+                <span>Terpakai: <strong>Rp {{ number_format($hokBudget['realisasi_upah_total'], 0, ',', '.') }}</strong> ({{ $hokBudget['realisasi_hok_total'] }} HOK &middot; {{ $hokBudget['persen_serapan'] }}%)</span>
+                <span>Sisa Dana: <strong style="color:{{ $hokBudget['sisa_dana_hok'] < 0 ? 'var(--error)' : 'var(--tertiary)' }};">Rp {{ number_format($hokBudget['sisa_dana_hok'], 0, ',', '.') }}</strong> (&plusmn;{{ number_format($hokBudget['sisa_kuota_hok'] ?? 0, 0, ',', '.') }} HOK)</span>
+            </div>
+        </section>
+    @endif
 
     {{-- Grand Total Card --}}
     <section class="card-primary-tonal">
@@ -90,8 +135,18 @@
                                 Rp {{ number_format($row['tarif_aktif'], 0, ',', '.') }}
                                 <span class="muted" style="font-size:11px;">({{ $row['pakai_tarif_default'] ? 'Default' : 'Khusus' }})</span>
                             </td>
-                            <td style="text-align:center;"><strong>{{ $row['jumlah_hok'] }}</strong> HOK</td>
-                            <td style="text-align:center;">{{ $row['jumlah_kegiatan'] }}</td>
+                            <td style="text-align:center;">
+                                <strong>{{ $row['jumlah_hok'] }}</strong> HOK
+                                @if($row['hari_sr'] > 0 || $row['hari_pipa'] > 0)
+                                    <div class="muted" style="font-size:11px;">SR: {{ $row['hari_sr'] }} hr &middot; Pipa: {{ $row['hari_pipa'] }} hr</div>
+                                @endif
+                            </td>
+                            <td style="text-align:center;">
+                                {{ $row['jumlah_kegiatan'] }}
+                                @if($row['jumlah_kegiatan'] > 0)
+                                    <div class="muted" style="font-size:11px;">{{ $row['jumlah_kegiatan_sr'] }} SR / {{ $row['jumlah_kegiatan_pipa'] }} Pipa</div>
+                                @endif
+                            </td>
                             <td style="text-align:right; font-weight:800; color:var(--primary);">
                                 Rp {{ number_format($row['estimasi_upah'], 0, ',', '.') }}
                             </td>
@@ -187,7 +242,11 @@
     @endif
 
     <p class="muted" style="font-size:12px;">
-        Catatan perhitungan: Jika seorang petugas mengikuti lebih dari satu pekerjaan pada tanggal yang sama, kehadiran tetap dihitung <strong>1 HOK</strong> untuk tanggal tersebut.
+        @if($rekap['hok_mode'] === \App\Models\ProjectSetting::HOK_MODE_PER_JENIS)
+            Catatan perhitungan: Mode aktif adalah <strong>Terpisah per Jenis Pekerjaan</strong> (Pemasangan SR dan Jalur Pipa pada tanggal yang sama dihitung masing-masing 1 HOK; dapat diubah di menu Pengaturan).
+        @else
+            Catatan perhitungan: Mode aktif adalah <strong>1 Hari = 1 HOK</strong> (SR maupun Jalur Pipa sama-sama dihitung HOK penuh; jika seorang petugas mengikuti keduanya pada tanggal yang sama, tetap dihitung 1 HOK untuk tanggal tersebut. Mode dapat diubah di Pengaturan).
+        @endif
     </p>
 </div>
 @endsection

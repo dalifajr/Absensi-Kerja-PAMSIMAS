@@ -16,12 +16,14 @@ class RekapPdfService
      *
      * @param  array<string, mixed>  $rekap
      * @param  array<string, mixed>|null  $metrics
+     * @param  array<string, mixed>|null  $hokBudget
      */
     public function renderRekapPdf(
         ProjectSetting $setting,
         array $rekap,
         bool $includeFinancial = true,
-        ?array $metrics = null
+        ?array $metrics = null,
+        ?array $hokBudget = null
     ): string {
         $generatedAt = now();
 
@@ -29,6 +31,7 @@ class RekapPdfService
             'setting' => $setting,
             'rekap' => $rekap,
             'metrics' => $metrics,
+            'hokBudget' => $includeFinancial ? $hokBudget : null,
             'includeFinancial' => $includeFinancial,
             'generatedAt' => $generatedAt,
         ])->render();

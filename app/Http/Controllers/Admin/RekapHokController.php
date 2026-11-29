@@ -14,12 +14,15 @@ class RekapHokController extends Controller
 {
     public function index(Request $request, ProjectMetricsService $metricsService): View
     {
-        [$startDate, $endDate] = $this->resolveDateRange($request);
-        $rekap = $metricsService->getHokRecap($startDate, $endDate);
+        [$startDate, $endDate] = $this->resolveDateRange($request, $metricsService);
+        $jenis = $this->resolveJenis($request);
+        $rekap = $metricsService->getHokRecap($startDate, $endDate, $jenis);
+        $hokBudget = $metricsService->getHokBudgetSummary();
 
         return view('admin.rekap-hok.index', [
             'setting' => ProjectSetting::current(),
             'rekap' => $rekap,
+            'hokBudget' => $hokBudget,
         ]);
     }
 
@@ -28,13 +31,16 @@ class RekapHokController extends Controller
         ProjectMetricsService $metricsService,
         RekapPdfService $pdfService
     ): Response {
-        [$startDate, $endDate] = $this->resolveDateRange($request);
+        [$startDate, $endDate] = $this->resolveDateRange($request, $metricsService);
+        $jenis = $this->resolveJenis($request);
         $setting = ProjectSetting::current();
-        $rekap = $metricsService->getHokRecap($startDate, $endDate);
+        $rekap = $metricsService->getHokRecap($startDate, $endDate, $jenis);
         $metrics = $metricsService->getDashboardMetrics();
+        $hokBudget = $metricsService->getHokBudgetSummary($metrics);
 
-        $pdfBinary = $pdfService->renderRekapPdf($setting, $rekap, true, $metrics);
-        $filename = "rekap-absensi-hok-{$rekap['start_date']}-sd-{$rekap['end_date']}.pdf";
+        $pdfBinary = $pdfService->renderRekapPdf($setting, $rekap, true, $metrics, $hokBudget);
+        $suffix = $jenis !== 'semua' ? "-{$jenis}" : '';
+        $filename = "rekap-absensi-hok{$suffix}-{$rekap['start_date']}-sd-{$rekap['end_date']}.pdf";
         $disposition = $request->query('mode') === 'preview' ? 'inline' : 'attachment';
 
         return response($pdfBinary, 200, [
@@ -46,7 +52,7 @@ class RekapHokController extends Controller
     /**
      * @return array{0: string, 1: string}
      */
-    private function resolveDateRange(Request $request): array
+    private function resolveDateRange(Request $request, ProjectMetricsService $metricsService): array
     {
         $preset = (string) $request->query('preset', '');
 
@@ -55,15 +61,19 @@ class RekapHokController extends Controller
         }
 
         if ($preset === 'semua') {
-            $setting = ProjectSetting::current();
-            $start = $setting->tanggal_mulai?->toDateString() ?? '2026-01-01';
-
-            return [$start, now()->endOfMonth()->toDateString()];
+            return $metricsService->resolveAllPeriodRange();
         }
 
         $start = $request->query('start_date') ?: now()->startOfMonth()->toDateString();
         $end = $request->query('end_date') ?: now()->endOfMonth()->toDateString();
 
         return [$start, $end];
+    }
+
+    private function resolveJenis(Request $request): string
+    {
+        $jenis = (string) $request->query('jenis', 'semua');
+
+        return in_array($jenis, ['semua', 'sr', 'pipa'], true) ? $jenis : 'semua';
     }
 }
