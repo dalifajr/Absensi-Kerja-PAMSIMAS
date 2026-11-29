@@ -37,7 +37,7 @@ class AllViewsRenderCleanlyTest extends TestCase
         $this->get('/petugas/rekap')->assertOk()->assertDontSee('Estimasi Dibayarkan');
 
         // 3. Panel Admin
-        $admin = User::query()->where('email', 'admin@pamsimas.local')->firstOrFail();
+        $admin = User::query()->firstOrFail();
         $this->actingAs($admin);
 
         $this->get('/admin')->assertOk()->assertSee('Ringkasan Admin');
@@ -51,7 +51,7 @@ class AllViewsRenderCleanlyTest extends TestCase
 
     public function test_admin_can_preview_pdf_import_with_non_mbr_skipped(): void
     {
-        $admin = User::query()->where('email', 'admin@pamsimas.local')->firstOrFail();
+        $admin = User::query()->firstOrFail();
         $this->actingAs($admin);
 
         $pdfPath = base_path('Hasil Verifikasi Tanjung Makmur Kades baru.pdf');

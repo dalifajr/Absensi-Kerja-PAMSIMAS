@@ -1,12 +1,11 @@
-silakan cek bug pada aplikasi ini sebelum saya install, baik pada sc installer, updater aplikasi dll. dan lakukan kritik dan berikan saran pengembangan.
+hapus elemen body > div:nth-of-type(1) > main > div > section:nth-of-type(1) pada dashboard
 
-ufw is already the newest version (0.36.2-6).
-ufw set to manually installed.
-0 upgraded, 0 newly installed, 0 to remove and 58 not upgraded.
-ERROR: Bad port
-[ERROR] Instalasi berhenti pada baris 669. Periksa pesan error di atas.
 
-periksa juga error pada fungsi db seed.
+buat admin dapat melakukan reset seluruh pekerjaan.
+
+tambahkan dropdown pilihan detail pekerjaan pada pemasangan jalur pipa(Foto sebelum di gali, setelah galian dan pemasangan pipa, penimbunan pipa.) dan pemasangan SR(Titik nol, pemasangan klem seadel, penggalian pipa SR, pemasangan rangkaian SR, pengecoran, Serah Terima.) dari data tsb, petugas absen bisa melihat progress per penerima manfaat dalam persentase.
+
+saya juga ingin agar pada watermark ditampilkan nama jalan, alamat dll mengikuti koordinat gps secara otomatis.
 
 
 BACA!!! CATATAN UNTUK KAMU:

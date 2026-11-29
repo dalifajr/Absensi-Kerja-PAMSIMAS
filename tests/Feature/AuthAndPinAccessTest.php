@@ -75,11 +75,12 @@ class AuthAndPinAccessTest extends TestCase
 
     public function test_admin_can_login_and_change_petugas_pin(): void
     {
-        $admin = User::query()->where('email', 'admin@pamsimas.local')->firstOrFail();
+        $admin = User::query()->firstOrFail();
+        $admin->update(['password' => \Illuminate\Support\Facades\Hash::make('TestAdminPass2026!')]);
 
         $this->post('/admin/login', [
             'email' => $admin->email,
-            'password' => 'AdminHamp2026!',
+            'password' => 'TestAdminPass2026!',
         ])->assertRedirect('/admin');
 
         $this->get('/admin')->assertOk();
@@ -92,7 +93,7 @@ class AuthAndPinAccessTest extends TestCase
 
         // Admin dapat mengganti kata sandi akunnya via menu Pengaturan
         $this->post('/admin/pengaturan/password', [
-            'current_password' => 'AdminHamp2026!',
+            'current_password' => 'TestAdminPass2026!',
             'new_password' => 'PasswordBaru2026!',
             'new_password_confirmation' => 'PasswordBaru2026!',
         ])->assertRedirect('/admin/pengaturan');

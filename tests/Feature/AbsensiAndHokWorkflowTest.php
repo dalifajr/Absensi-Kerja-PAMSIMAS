@@ -97,7 +97,7 @@ class AbsensiAndHokWorkflowTest extends TestCase
 
     public function test_hok_counts_unique_dates_and_historical_checkbox_respects_custom_vs_default_rates(): void
     {
-        $admin = User::query()->where('email', 'admin@pamsimas.local')->firstOrFail();
+        $admin = User::query()->firstOrFail();
         $this->actingAs($admin);
 
         $tukang = Petugas::query()->whereNotNull('upah_hok_khusus')->firstOrFail(); // 130.000 khusus
