@@ -151,19 +151,17 @@
             {{-- Input hidden lokasi gabungan --}}
             <input type="hidden" name="lokasi_titik" id="lokasiTitikFinal" value="">
 
-            {{-- Dropdown Pilihan Tahap untuk Foto Berikutnya (Multi-Tahap dalam 1x Submit) --}}
-            <div class="card">
-                <div class="form-group" style="margin-bottom:8px;">
-                    <label class="form-label" for="tahapPekerjaanSelect">Tahap Pekerjaan untuk Foto Berikutnya</label>
-                    <div style="display:flex; gap:8px; align-items:stretch;">
-                        <select id="tahapPekerjaanSelect" name="tahap_pekerjaan" class="form-select" style="flex:1;" required></select>
-                        <button type="button" id="nextStageQuickBtn" class="btn btn-tonal btn-sm" style="white-space:nowrap;">Tahap Berikutnya &rarr;</button>
-                    </div>
-                    <div class="form-help">
-                        Pilih tahap lalu jepret foto, kemudian ubah tahap lagi untuk foto berikutnya dalam 1 kali simpan. Jika memilih banyak foto dari galeri sekaligus, Anda bisa mengganti tahap tiap foto langsung di bawah thumbnail-nya (watermark otomatis diperbarui).
-                    </div>
+            {{-- Informasi Kelengkapan Dokumen Tahapan (Read-Only Checklist, Tanpa Dropdown) --}}
+            <div class="card" id="stageChecklistCard">
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px; flex-wrap:wrap;">
+                    <h2 class="section-title" style="margin:0;" id="stageChecklistTitle">Kelengkapan Dokumentasi Tahapan</h2>
+                    <span id="stageChecklistBadge" class="badge badge-primary">0%</span>
                 </div>
-                <div id="srStageProgressInfo" class="card-tonal" style="display:none; font-size:13px;"></div>
+                <div id="stageProgressTrack" class="progress-track" style="margin-bottom:10px; display:none;">
+                    <div id="stageProgressFill" class="progress-fill" style="width:0%;"></div>
+                </div>
+                <div id="stageChecklistGrid" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(150px, 1fr)); gap:6px;"></div>
+                <div id="serahTerimaLockNote" style="display:none; margin-top:10px; font-size:12px; font-weight:600; padding:8px 10px; border-radius:8px;"></div>
             </div>
 
             {{-- Kartu Upload Foto & Auto-Watermark --}}
@@ -439,82 +437,143 @@
         });
     });
 
-    // Dropdown Tahap Pekerjaan Dinamis (SR vs Jalur Pipa)
-    const tahapSelect = document.getElementById('tahapPekerjaanSelect');
-    const srStageInfo = document.getElementById('srStageProgressInfo');
+    // Informasi Checklist Tahapan & Kunci Tahap 6 (Serah Terima butuh tahap 1-5 lengkap)
+    const SR_PREREQ_STAGES = TAHAP_SR_OPTIONS.slice(0, 5);
+    const SERAH_TERIMA_STAGE = 'Serah Terima';
 
     function getStageOptions() {
         return getJenis() === 'sr' ? TAHAP_SR_OPTIONS : TAHAP_PIPA_OPTIONS;
     }
 
-    function getBasketUniqueStages() {
-        const options = getStageOptions();
-        const fromPhotos = processedPhotos.map((p) => p.stage).filter(Boolean);
-        const raw = fromPhotos.length > 0 ? fromPhotos : (tahapSelect?.value ? [tahapSelect.value] : []);
-        return options.filter((opt) => raw.includes(opt));
+    function getExistingCompletedStages() {
+        return getJenis() === 'sr' && selectedPenerima ? (selectedPenerima.completed_tahap || []) : [];
     }
 
-    function updateSrStageProgressBox() {
-        const jenis = getJenis();
-        if (jenis !== 'sr' || !selectedPenerima) {
-            srStageInfo.style.display = 'none';
-            return;
-        }
-        const existing = selectedPenerima.completed_tahap || [];
+    function getBasketUniqueStages(excludeIndex = -1) {
+        const options = getStageOptions();
+        const fromPhotos = processedPhotos
+            .filter((_, idx) => idx !== excludeIndex)
+            .map((p) => p.stage)
+            .filter(Boolean);
+        return options.filter((opt) => fromPhotos.includes(opt));
+    }
+
+    function canSelectSerahTerima(excludeIndex = -1) {
+        if (getJenis() !== 'sr') return true;
+        const existing = getExistingCompletedStages();
+        const basketOther = getBasketUniqueStages(excludeIndex);
+        const combined = new Set([...existing, ...basketOther]);
+        return SR_PREREQ_STAGES.every((stage) => combined.has(stage));
+    }
+
+    function pickNextDefaultStage() {
+        const options = getStageOptions();
+        const existing = getExistingCompletedStages();
         const basket = getBasketUniqueStages();
-        const merged = TAHAP_SR_OPTIONS.filter((s) => existing.includes(s) || basket.includes(s));
-        const pct = Math.round((merged.length / TAHAP_SR_OPTIONS.length) * 100);
-        const willFinish = merged.includes('Serah Terima');
+        const covered = new Set([...existing, ...basket]);
 
-        srStageInfo.style.display = 'block';
-        srStageInfo.innerHTML =
-            `<strong>Proyeksi Progres ${escapeHtml(selectedPenerima.nama)}: ${pct}% (${merged.length}/${TAHAP_SR_OPTIONS.length} tahap)</strong> ` +
-            `<span class="badge ${willFinish ? 'badge-selesai' : 'badge-progres'}" style="margin-left:4px;">${willFinish ? 'Otomatis Selesai' : 'Otomatis Progres'}</span>` +
-            `<div class="muted" style="margin-top:4px;">Tahap di laporan ini: <strong>${basket.length ? escapeHtml(basket.join(', ')) : '-'}</strong></div>`;
-    }
-
-    function populateTahapOptions(preferredValue = '') {
-        const jenis = getJenis();
-        const options = getStageOptions();
-        const completed = jenis === 'sr' && selectedPenerima ? (selectedPenerima.completed_tahap || []) : [];
-
-        tahapSelect.innerHTML = '';
-        let defaultVal = preferredValue && options.includes(preferredValue) ? preferredValue : '';
-
-        if (!defaultVal && jenis === 'sr') {
-            defaultVal = options.find((opt) => !completed.includes(opt)) || options[options.length - 1];
-        } else if (!defaultVal) {
-            defaultVal = options[0];
+        if (getJenis() === 'sr') {
+            // Pilih tahap 1-5 pertama yang belum ada
+            const nextPrereq = SR_PREREQ_STAGES.find((s) => !covered.has(s));
+            if (nextPrereq) return nextPrereq;
+            // Semua tahap 1-5 sudah ada -> boleh otomatis ke Serah Terima bila belum ada
+            if (!covered.has(SERAH_TERIMA_STAGE)) return SERAH_TERIMA_STAGE;
+            return SR_PREREQ_STAGES[0];
         }
 
-        options.forEach((opt, i) => {
-            const o = document.createElement('option');
-            o.value = opt;
-            const isDone = completed.includes(opt);
-            o.textContent = `${i + 1}. ${opt}${isDone ? ' (Sudah ada)' : ''}`;
-            if (opt === defaultVal) o.selected = true;
-            tahapSelect.appendChild(o);
-        });
-
-        updateSrStageProgressBox();
+        return options.find((s) => !covered.has(s)) || options[0];
     }
 
-    document.getElementById('nextStageQuickBtn')?.addEventListener('click', () => {
+    function updateStageChecklistCard() {
+        const jenis = getJenis();
         const options = getStageOptions();
-        const idx = options.indexOf(tahapSelect.value);
-        const nextIdx = (idx + 1) % options.length;
-        tahapSelect.value = options[nextIdx];
-        updateSrStageProgressBox();
-        updateWatermarkPreviewInfo();
-        updateConfirmationBox();
-    });
+        const existing = getExistingCompletedStages();
+        const basket = getBasketUniqueStages();
+        const merged = options.filter((s) => existing.includes(s) || basket.includes(s));
 
-    tahapSelect?.addEventListener('change', () => {
-        updateSrStageProgressBox();
-        updateConfirmationBox();
-        updateWatermarkPreviewInfo();
-        saveDraft();
-    });
+        const titleEl = document.getElementById('stageChecklistTitle');
+        const badgeEl = document.getElementById('stageChecklistBadge');
+        const trackEl = document.getElementById('stageProgressTrack');
+        const fillEl = document.getElementById('stageProgressFill');
+        const gridEl = document.getElementById('stageChecklistGrid');
+        const lockEl = document.getElementById('serahTerimaLockNote');
+
+        if (jenis === 'sr' && selectedPenerima) {
+            const pct = Math.round((merged.length / options.length) * 100);
+            titleEl.textContent = `Dokumen SR: ${selectedPenerima.nama}`;
+            badgeEl.textContent = `${pct}% (${merged.length}/${options.length})`;
+            badgeEl.className = 'badge ' + (pct >= 100 ? 'badge-selesai' : 'badge-primary');
+            trackEl.style.display = 'block';
+            fillEl.style.width = `${pct}%`;
+            fillEl.className = 'progress-fill' + (pct >= 100 ? ' is-success' : '');
+
+            const unlocked = canSelectSerahTerima();
+            lockEl.style.display = 'block';
+            if (unlocked) {
+                lockEl.style.background = 'var(--tertiary-container)';
+                lockEl.style.color = 'var(--on-tertiary-container)';
+                lockEl.textContent = 'Tahap 1–5 sudah lengkap. Tahap 6 (Serah Terima) sudah terbuka pada pilihan foto di bawah.';
+            } else {
+                const missing = SR_PREREQ_STAGES.filter((s) => !merged.includes(s));
+                lockEl.style.background = 'var(--warning-container)';
+                lockEl.style.color = 'var(--on-warning-container)';
+                lockEl.textContent = `Tahap 6 (Serah Terima) terkunci sebelum dokumentasi tahap 1–5 lengkap. Belum ada: ${missing.join(', ')}.`;
+            }
+        } else {
+            titleEl.textContent = 'Kelengkapan Dokumentasi Jalur Pipa';
+            badgeEl.textContent = `${merged.length}/${options.length} tahap di laporan ini`;
+            badgeEl.className = 'badge badge-primary';
+            trackEl.style.display = 'none';
+            lockEl.style.display = 'none';
+        }
+
+        gridEl.innerHTML = '';
+        options.forEach((opt, i) => {
+            const inDb = existing.includes(opt);
+            const inBasket = basket.includes(opt);
+            const isLocked = jenis === 'sr' && opt === SERAH_TERIMA_STAGE && !canSelectSerahTerima() && !inDb;
+
+            let bg = 'var(--surface-container-low)';
+            let fg = 'var(--on-surface-variant)';
+            let icon = `${i + 1}.`;
+            let sub = isLocked ? 'Terkunci' : 'Belum ada';
+
+            if (inDb) {
+                bg = 'var(--tertiary-container)';
+                fg = 'var(--on-tertiary-container)';
+                icon = '✓';
+                sub = 'Tersimpan';
+            } else if (inBasket) {
+                bg = 'var(--primary-container)';
+                fg = 'var(--on-primary-container)';
+                icon = '✓';
+                sub = 'Di foto ini';
+            }
+
+            const itemEl = document.createElement('div');
+            itemEl.style.cssText = `display:flex; align-items:flex-start; gap:7px; padding:8px 10px; border-radius:10px; background:${bg}; color:${fg}; font-size:12px;`;
+            itemEl.innerHTML = `
+                <span style="font-weight:800; flex-shrink:0;">${icon}</span>
+                <div style="min-width:0; line-height:1.25;">
+                    <div style="font-weight:${(inDb || inBasket) ? '700' : '600'};">${escapeHtml(opt)}</div>
+                    <div style="font-size:11px; opacity:0.85;">${sub}</div>
+                </div>
+            `;
+            gridEl.appendChild(itemEl);
+        });
+    }
+
+    async function enforceSerahTerimaLock() {
+        if (getJenis() !== 'sr') return;
+        for (let i = 0; i < processedPhotos.length; i++) {
+            if (processedPhotos[i].stage === SERAH_TERIMA_STAGE && !canSelectSerahTerima(i)) {
+                const fallbackStage = pickNextDefaultStage();
+                showError(`Tahap Serah Terima dikunci kembali karena dokumentasi tahap 1–5 belum lengkap. Foto #${i + 1} dipindahkan ke "${fallbackStage}".`);
+                await rewatermarkPhotoAt(i, fallbackStage, true);
+                break;
+            }
+        }
+    }
 
     // GPS Geolocation + Reverse Geocoding Alamat Otomatis (Non-blocking)
     async function reverseGeocode(lat, lng) {
@@ -576,22 +635,20 @@
         if (!el) return;
         const jenis = getJenis();
         const lok = getCurrentLokasiText();
-        const tahap = tahapSelect?.value || '';
         const fullLok = gpsAddress
             ? (lok && !gpsAddress.toLowerCase().includes(lok.toLowerCase()) ? `${lok}, ${gpsAddress}` : gpsAddress)
             : [lok, `Desa ${DESA_DEFAULT}`, `Kec. ${KEC_DEFAULT}`].filter(Boolean).join(', ');
-        const tahapLabel = tahap ? ` &middot; Tahap: <strong>${escapeHtml(tahap)}</strong>` : '';
         if (jenis === 'pipa' && !lok && !gpsAddress) {
-            el.innerHTML = `<strong>Tips Watermark Pipa:</strong> Isi kolom <em>Lokasi / Segmen Jalur Pipa</em> di atas atau aktifkan GPS sebelum memotret. Saat ini: <strong>${escapeHtml(fullLok)}</strong>${tahapLabel}.`;
+            el.innerHTML = `<strong>Tips Watermark Pipa:</strong> Isi kolom <em>Lokasi / Segmen Jalur Pipa</em> di atas atau aktifkan GPS sebelum memotret. Saat ini: <strong>${escapeHtml(fullLok)}</strong>.`;
         } else {
-            el.innerHTML = `<strong>Alamat pada Watermark Foto:</strong> ${escapeHtml(fullLok)}${tahapLabel}`;
+            el.innerHTML = `<strong>Alamat pada Watermark Foto:</strong> ${escapeHtml(fullLok)}`;
         }
     }
 
     function buildPhotoMeta(stageName) {
         return {
             jenisPekerjaan: getJenis(),
-            tahapPekerjaan: stageName || tahapSelect?.value || '',
+            tahapPekerjaan: stageName || pickNextDefaultStage(),
             namaPenerima: selectedPenerima?.nama || '',
             lokasiTitik: getCurrentLokasiText(),
             gpsAddress: gpsAddress || '',
@@ -611,22 +668,23 @@
 
         try {
             const rawFiles = Array.from(files);
-            const activeStage = tahapSelect?.value || getStageOptions()[0];
 
             for (let i = 0; i < rawFiles.length; i++) {
-                queueEl.textContent = `Mengompresi & memberi watermark foto ${i + 1} dari ${rawFiles.length} (${activeStage})...`;
-                const processed = await window.HampPhotoEngine.processSinglePhoto(rawFiles[i], buildPhotoMeta(activeStage));
+                // Otomatis arahkan ke tahap berikutnya yang belum lengkap (menghormati kunci Serah Terima)
+                const autoStage = pickNextDefaultStage();
+                queueEl.textContent = `Mengompresi & memberi watermark foto ${i + 1} dari ${rawFiles.length} (${autoStage})...`;
+                const processed = await window.HampPhotoEngine.processSinglePhoto(rawFiles[i], buildPhotoMeta(autoStage));
                 processedPhotos.push({
                     sourceFile: rawFiles[i],
                     file: processed.file,
                     previewUrl: processed.previewUrl,
                     sizeKb: processed.sizeKb,
-                    stage: activeStage,
+                    stage: autoStage,
                 });
             }
 
             renderPhotoPreviews();
-            updateSrStageProgressBox();
+            updateStageChecklistCard();
             updateConfirmationBox();
         } catch (err) {
             showError(err?.message || 'Gagal memproses salah satu foto. Coba pilih ulang foto tersebut.');
@@ -639,9 +697,15 @@
         }
     }
 
-    async function rewatermarkPhotoAt(index, newStage) {
+    async function rewatermarkPhotoAt(index, newStage, skipLockRecheck = false) {
         const item = processedPhotos[index];
         if (!item) return;
+        if (getJenis() === 'sr' && newStage === SERAH_TERIMA_STAGE && !canSelectSerahTerima(index)) {
+            showError('Tahap Serah Terima belum dapat dipilih sebelum dokumentasi tahap 1–5 lengkap.');
+            renderPhotoPreviews();
+            return;
+        }
+
         isProcessingPhotos = true;
         const queueEl = document.getElementById('photoQueueStatus');
         queueEl.style.display = 'block';
@@ -655,8 +719,11 @@
             item.previewUrl = reprocessed.previewUrl;
             item.sizeKb = reprocessed.sizeKb;
             item.stage = newStage;
+            if (!skipLockRecheck) {
+                await enforceSerahTerimaLock();
+            }
             renderPhotoPreviews();
-            updateSrStageProgressBox();
+            updateStageChecklistCard();
             updateConfirmationBox();
         } catch (err) {
             showError(err?.message || 'Gagal memperbarui watermark foto.');
@@ -699,10 +766,13 @@
         processedPhotos.forEach((p, idx) => {
             const wrap = document.createElement('div');
             wrap.className = 'photo-stage-item';
+            const serahTerimaAllowed = canSelectSerahTerima(idx);
 
-            const optsHtml = stageOptions.map((opt, oi) =>
-                `<option value="${escapeHtml(opt)}" ${opt === p.stage ? 'selected' : ''}>${oi + 1}. ${escapeHtml(opt)}</option>`
-            ).join('');
+            const optsHtml = stageOptions.map((opt, oi) => {
+                const isLockedOpt = getJenis() === 'sr' && opt === SERAH_TERIMA_STAGE && !serahTerimaAllowed;
+                const lockSuffix = isLockedOpt ? ' (Terkunci: lengkapi tahap 1-5)' : '';
+                return `<option value="${escapeHtml(opt)}" ${opt === p.stage ? 'selected' : ''} ${isLockedOpt ? 'disabled' : ''}>${oi + 1}. ${escapeHtml(opt)}${lockSuffix}</option>`;
+            }).join('');
 
             wrap.innerHTML = `
                 <div class="photo-thumb-card">
@@ -718,11 +788,12 @@
             wrap.querySelector('img').addEventListener('click', () => {
                 window.openPhotoLightbox(p.previewUrl, `Foto #${idx + 1} - ${p.stage} (${p.sizeKb} KB)`);
             });
-            wrap.querySelector('.photo-remove-btn').addEventListener('click', () => {
+            wrap.querySelector('.photo-remove-btn').addEventListener('click', async () => {
                 URL.revokeObjectURL(p.previewUrl);
                 processedPhotos.splice(idx, 1);
+                await enforceSerahTerimaLock();
                 renderPhotoPreviews();
-                updateSrStageProgressBox();
+                updateStageChecklistCard();
                 updateConfirmationBox();
             });
             wrap.querySelector('.photo-stage-select').addEventListener('change', (e) => {
@@ -784,7 +855,7 @@
         }
         if (step === 3) {
             document.getElementById('pipaFieldsCard').style.display = jenis === 'pipa' ? 'block' : 'none';
-            populateTahapOptions(tahapSelect?.value || '');
+            updateStageChecklistCard();
             fetchGps();
             updateWatermarkPreviewInfo();
             renderPhotoPreviews();
@@ -831,9 +902,8 @@
             showError('Tunggu hingga proses kompresi & watermark foto selesai.');
             return;
         }
-        if (!tahapSelect?.value) {
-            showError('Pilih detail/tahap pekerjaan terlebih dahulu.');
-            tahapSelect?.focus();
+        if (processedPhotos.length === 0) {
+            showError('Unggah minimal 1 foto dokumentasi pekerjaan terlebih dahulu.');
             return;
         }
 
@@ -860,7 +930,7 @@
         const formData = new FormData(document.getElementById('absensiWizardForm'));
         processedPhotos.forEach((p) => {
             formData.append('photos[]', p.file, p.file.name);
-            formData.append('photo_stages[]', p.stage || tahapSelect?.value || '');
+            formData.append('photo_stages[]', p.stage || '');
         });
 
         try {

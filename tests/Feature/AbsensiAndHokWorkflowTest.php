@@ -106,6 +106,26 @@ class AbsensiAndHokWorkflowTest extends TestCase
         $this->assertSame('progres', $penerima->status);
         $this->assertSame(33, $penerima->srProgress()['percent']);
 
+        // Kirim Serah Terima SEBELUM tahap 1-5 lengkap -> HARUS DITOLAK (422)!
+        $this->postJson('/petugas/absensi', [
+            'idempotency_key' => (string) Str::uuid(),
+            'tanggal' => '2026-11-22',
+            'petugas_ids' => $petugasIds,
+            'jenis_pekerjaan' => 'sr',
+            'penerima_bantuan_id' => $penerima->id,
+            'photos' => [UploadedFile::fake()->image('st_early.jpg', 800, 600)],
+            'photo_stages' => ['Serah Terima'],
+        ])->assertUnprocessable()->assertJsonValidationErrors('photo_stages');
+
+        // Kirim tanpa foto sama sekali (0 foto) -> HARUS DITOLAK (422)!
+        $this->postJson('/petugas/absensi', [
+            'idempotency_key' => (string) Str::uuid(),
+            'tanggal' => '2026-11-22',
+            'petugas_ids' => $petugasIds,
+            'jenis_pekerjaan' => 'sr',
+            'penerima_bantuan_id' => $penerima->id,
+        ])->assertUnprocessable()->assertJsonValidationErrors('photos');
+
         // 1x submit menyelesaikan 4 tahap sisanya sekaligus termasuk 'Serah Terima' -> otomatis 100% & status 'selesai'!
         $this->postJson('/petugas/absensi', [
             'idempotency_key' => (string) Str::uuid(),
@@ -145,6 +165,8 @@ class AbsensiAndHokWorkflowTest extends TestCase
 
     public function test_hok_counts_unique_dates_and_historical_checkbox_respects_custom_vs_default_rates(): void
     {
+        Storage::fake('local');
+
         $admin = User::query()->firstOrFail();
         $this->actingAs($admin);
 
@@ -159,10 +181,10 @@ class AbsensiAndHokWorkflowTest extends TestCase
             'tanggal' => '2026-11-10',
             'petugas_ids' => [$tukang->id, $pekerja->id],
             'jenis_pekerjaan' => 'sr',
-            'tahap_pekerjaan' => 'Serah Terima',
             'penerima_bantuan_id' => $p1->id,
-            'status_sr_hasil' => 'selesai',
             'detail_kegiatan' => 'SR pertama pagi.',
+            'photos' => [UploadedFile::fake()->image('p1.jpg', 640, 480)],
+            'photo_stages' => ['Titik nol'],
         ])->assertOk();
 
         $this->postJson('/petugas/absensi', [
@@ -170,9 +192,10 @@ class AbsensiAndHokWorkflowTest extends TestCase
             'tanggal' => '2026-11-10',
             'petugas_ids' => [$tukang->id, $pekerja->id],
             'jenis_pekerjaan' => 'pipa',
-            'tahap_pekerjaan' => 'Penimbunan pipa',
             'panjang_pipa_meter' => 85.5,
             'detail_kegiatan' => 'Pasang pipa sore.',
+            'photos' => [UploadedFile::fake()->image('pipa1.jpg', 640, 480)],
+            'photo_stages' => ['Penimbunan pipa'],
         ])->assertOk();
 
         // 1 kegiatan di hari berikutnya (2026-11-12) -> total menjadi 2 HOK per petugas
@@ -181,10 +204,17 @@ class AbsensiAndHokWorkflowTest extends TestCase
             'tanggal' => '2026-11-12',
             'petugas_ids' => [$tukang->id, $pekerja->id],
             'jenis_pekerjaan' => 'sr',
-            'tahap_pekerjaan' => 'Serah Terima',
             'penerima_bantuan_id' => $p2->id,
-            'status_sr_hasil' => 'selesai',
-            'detail_kegiatan' => 'SR kedua selesai.',
+            'detail_kegiatan' => 'SR kedua selesai lengkap 6 tahap.',
+            'photos' => [
+                UploadedFile::fake()->image('a1.jpg', 640, 480),
+                UploadedFile::fake()->image('a2.jpg', 640, 480),
+                UploadedFile::fake()->image('a3.jpg', 640, 480),
+                UploadedFile::fake()->image('a4.jpg', 640, 480),
+                UploadedFile::fake()->image('a5.jpg', 640, 480),
+                UploadedFile::fake()->image('a6.jpg', 640, 480),
+            ],
+            'photo_stages' => AbsensiKegiatan::TAHAP_SR,
         ])->assertOk();
 
         $metricsService = app(ProjectMetricsService::class);
@@ -219,6 +249,7 @@ class AbsensiAndHokWorkflowTest extends TestCase
             'nama_proyek' => $setting->nama_proyek,
             'desa_default' => $setting->desa_default,
             'kecamatan_default' => $setting->kecamatan_default,
+            'target_pipa_meter' => 1000,
             'default_upah_hok' => 120000,
             'update_historical_default_hok' => '1',
             'historical_start_date' => '2026-11-12',
@@ -276,7 +307,7 @@ class AbsensiAndHokWorkflowTest extends TestCase
             ->assertJsonPath('road', 'Jl. Poros Tanjung Makmur');
         $this->assertStringContainsString('Jl. Poros Tanjung Makmur', (string) $geoResp->json('address'));
 
-        // Buat 1 data pekerjaan SR + foto
+        // Buat 1 data pekerjaan SR lengkap 6 tahap (selesai 100%) + foto
         $petugas = Petugas::query()->firstOrFail();
         $penerima = PenerimaBantuan::query()->firstOrFail();
 
@@ -285,14 +316,20 @@ class AbsensiAndHokWorkflowTest extends TestCase
             'tanggal' => '2026-11-25',
             'petugas_ids' => [$petugas->id],
             'jenis_pekerjaan' => 'sr',
-            'tahap_pekerjaan' => 'Serah Terima',
             'penerima_bantuan_id' => $penerima->id,
-            'status_sr_hasil' => 'selesai',
-            'photos' => [UploadedFile::fake()->image('sr.jpg', 640, 480)],
+            'photos' => [
+                UploadedFile::fake()->image('sr1.jpg', 640, 480),
+                UploadedFile::fake()->image('sr2.jpg', 640, 480),
+                UploadedFile::fake()->image('sr3.jpg', 640, 480),
+                UploadedFile::fake()->image('sr4.jpg', 640, 480),
+                UploadedFile::fake()->image('sr5.jpg', 640, 480),
+                UploadedFile::fake()->image('sr6.jpg', 640, 480),
+            ],
+            'photo_stages' => AbsensiKegiatan::TAHAP_SR,
         ])->assertOk();
 
         $this->assertSame(1, AbsensiKegiatan::query()->count());
-        $this->assertSame(1, FotoKegiatan::query()->count());
+        $this->assertSame(6, FotoKegiatan::query()->count());
         $this->assertSame('selesai', $penerima->fresh()->status);
 
         // Reset ditolak bila konfirmasi bukan 'RESET'

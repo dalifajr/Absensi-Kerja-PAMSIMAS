@@ -86,7 +86,7 @@ class AbsensiController extends Controller
             'longitude' => ['nullable', 'numeric', 'between:-180,180'],
             'panjang_pipa_meter' => ['nullable', 'numeric', 'min:0', 'max:100000'],
             'detail_kegiatan' => ['nullable', 'string', 'max:2000'],
-            'photos' => ['nullable', 'array', 'max:20'],
+            'photos' => ['required', 'array', 'min:1', 'max:20'],
             'photos.*' => ['image', 'mimes:jpeg,jpg,png,webp', 'max:8192'],
         ], [
             'petugas_ids.required' => 'Pilih minimal satu petugas yang hadir.',
@@ -94,6 +94,8 @@ class AbsensiController extends Controller
             'tahap_pekerjaan.in' => 'Pilihan detail pekerjaan tidak sesuai dengan jenis pekerjaan.',
             'photo_stages.*.in' => 'Salah satu tahap pekerjaan pada foto tidak valid.',
             'penerima_bantuan_id.required_if' => 'Pilih nama penerima manfaat untuk pekerjaan Pemasangan SR.',
+            'photos.required' => 'Unggah minimal 1 foto dokumentasi pekerjaan terlebih dahulu.',
+            'photos.min' => 'Unggah minimal 1 foto dokumentasi pekerjaan terlebih dahulu.',
             'photos.*.image' => 'Setiap file dokumentasi harus berupa gambar.',
             'photos.*.max' => 'Ukuran maksimal per foto adalah 8 MB.',
         ]);
@@ -110,9 +112,30 @@ class AbsensiController extends Controller
         ));
 
         if (count($tahapanUnik) === 0) {
-            return back()
-                ->withErrors(['tahap_pekerjaan' => 'Pilih minimal satu detail/tahap pekerjaan terlebih dahulu.'])
-                ->withInput();
+            throw \Illuminate\Validation\ValidationException::withMessages([
+                'photo_stages' => 'Pilih minimal satu detail/tahap pekerjaan pada foto yang diunggah.',
+            ]);
+        }
+
+        // Validasi ketat SR: Tahap "Serah Terima" hanya boleh dipilih bila dokumentasi tahap 1-5 sudah lengkap
+        if ($validated['jenis_pekerjaan'] === AbsensiKegiatan::JENIS_SR && in_array('Serah Terima', $tahapanUnik, true)) {
+            $penerimaCheck = PenerimaBantuan::query()
+                ->with([
+                    'absensiKegiatan:id,penerima_bantuan_id,tahap_pekerjaan,tahapan_pekerjaan',
+                    'absensiKegiatan.fotoKegiatan:id,absensi_kegiatan_id,tahap_pekerjaan',
+                ])
+                ->find($validated['penerima_bantuan_id']);
+
+            $existingStages = $penerimaCheck ? $penerimaCheck->completedSrTahap() : [];
+            $prereqStages = array_slice(AbsensiKegiatan::TAHAP_SR, 0, 5);
+            $combinedStages = array_unique(array_merge($existingStages, $tahapanUnik));
+            $missingPrereq = array_values(array_diff($prereqStages, $combinedStages));
+
+            if (count($missingPrereq) > 0) {
+                throw \Illuminate\Validation\ValidationException::withMessages([
+                    'photo_stages' => 'Tahap Serah Terima belum dapat dipilih karena dokumentasi tahap 1-5 belum lengkap. Kurang: ' . implode(', ', $missingPrereq) . '.',
+                ]);
+            }
         }
 
         // Cegah double-submit akibat sinyal lemot di lapangan
