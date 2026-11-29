@@ -59,5 +59,13 @@ class PdfParserAndSeederTest extends TestCase
         $this->assertSame(86, PenerimaBantuan::query()->count());
         $this->assertTrue(ProjectSetting::current()->verifyPin('2026'));
         $this->assertFalse(ProjectSetting::current()->verifyPin('0000'));
+
+        // Pastikan db:seed idempoten & tidak membuat ulang admin default jika admin kustom sudah ada
+        \App\Models\User::query()->where('email', 'admin@pamsimas.local')->update(['email' => 'custom@pamsimas.id']);
+        $this->seed(DatabaseSeeder::class);
+
+        $this->assertDatabaseMissing('users', ['email' => 'admin@pamsimas.local']);
+        $this->assertDatabaseHas('users', ['email' => 'custom@pamsimas.id']);
+        $this->assertSame(86, PenerimaBantuan::query()->count());
     }
 }

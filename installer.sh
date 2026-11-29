@@ -660,11 +660,17 @@ EOF
 chmod 644 /etc/cron.d/hamp-pamsimas-backup
 log_ok "Jadwal backup harian aktif (setiap pukul 02:00 WIB, retensi 14 hari)."
 
-# Firewall UFW (Aman: izinkan SSH terlebih dahulu!)
+# Firewall UFW (Aman: izinkan SSH terlebih dahulu dengan validasi port ketat!)
 if [[ "${SETUP_UFW}" =~ ^[Yy]$ ]]; then
     log_info "Mengonfigurasi Firewall UFW (mengizinkan SSH terlebih dahulu)..."
     apt-get install -y ufw
-    SSH_PORT="$(sshd -T 2>/dev/null | awk '/^port / {print $2; exit}' || echo '22')"
+    SSH_PORT="$(/usr/sbin/sshd -T 2>/dev/null | awk '/^port / {print $2; exit}' || true)"
+    if [[ ! "${SSH_PORT}" =~ ^[0-9]+$ ]] || (( SSH_PORT < 1 || SSH_PORT > 65535 )); then
+        SSH_PORT="$(ss -tlnp 2>/dev/null | awk '/sshd|ssh/ {split($4,a,":"); p=a[length(a)]; if (p ~ /^[0-9]+$/) {print p; exit}}' || true)"
+    fi
+    if [[ ! "${SSH_PORT}" =~ ^[0-9]+$ ]] || (( SSH_PORT < 1 || SSH_PORT > 65535 )); then
+        SSH_PORT="22"
+    fi
     ufw allow OpenSSH >/dev/null 2>&1 || true
     ufw allow "${SSH_PORT}/tcp" >/dev/null
     ufw allow 80/tcp >/dev/null

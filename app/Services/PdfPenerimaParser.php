@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\PenerimaBantuan;
+use Smalot\PdfParser\Config;
 use Smalot\PdfParser\Parser;
 
 class PdfPenerimaParser
@@ -26,7 +27,9 @@ class PdfPenerimaParser
         $cacheKey = (realpath($filePath) ?: $filePath) . '|' . (@filemtime($filePath) ?: 0);
 
         if (! isset(self::$rawTextCache[$cacheKey])) {
-            $parser = new Parser();
+            $config = new Config();
+            $config->setRetainImageContent(false);
+            $parser = new Parser([], $config);
             $pdf = $parser->parseFile($filePath);
 
             $fullText = '';

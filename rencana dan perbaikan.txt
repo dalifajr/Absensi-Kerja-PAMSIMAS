@@ -1,5 +1,14 @@
 silakan cek bug pada aplikasi ini sebelum saya install, baik pada sc installer, updater aplikasi dll. dan lakukan kritik dan berikan saran pengembangan.
 
+ufw is already the newest version (0.36.2-6).
+ufw set to manually installed.
+0 upgraded, 0 newly installed, 0 to remove and 58 not upgraded.
+ERROR: Bad port
+[ERROR] Instalasi berhenti pada baris 669. Periksa pesan error di atas.
+
+periksa juga error pada fungsi db seed.
+
+
 BACA!!! CATATAN UNTUK KAMU:
 - selalu memberikan /plan ke saya untuk saya review terlebih dahulu.
 - selalu melakukan brainstorming untuk mendapatkan hasil yang terbaik.
