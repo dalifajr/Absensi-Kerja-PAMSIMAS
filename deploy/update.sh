@@ -7,7 +7,7 @@
 set -euo pipefail
 
 APP_DIR="/var/www/hamp-pamsimas"
-PHP_VER="8.3"
+PHP_VER="8.4"
 MAINT_ACTIVE=0
 
 if [[ "${EUID}" -ne 0 ]]; then

@@ -2,7 +2,7 @@
 # ==============================================================================
 # Installer Otomatis: Sistem Absensi Kerja HAMP PAMSIMAS 2026 (Laravel 13)
 # Target OS        : Ubuntu 24.04 LTS (Noble Numbat)
-# Stack            : PHP 8.3-FPM (resmi Ubuntu), Composer, MariaDB/SQLite,
+# Stack            : PHP 8.4-FPM (ppa:ondrej/php), Composer, MariaDB/SQLite,
 #                    Caddy (Auto-HTTPS) atau Nginx + Certbot
 # Jalankan         : sudo bash installer.sh
 # ==============================================================================
@@ -10,7 +10,7 @@
 set -euo pipefail
 
 APP_DIR="/var/www/hamp-pamsimas"
-PHP_VER="8.3"
+PHP_VER="8.4"
 PHP_SOCK="/run/php/php${PHP_VER}-fpm.sock"
 CRED_FILE="/root/hamp-pamsimas-credentials.txt"
 BACKUP_SCRIPT="/usr/local/bin/backup-hamp.sh"
@@ -222,18 +222,39 @@ if [[ "${TOTAL_RAM_MB}" -lt 1900 && "${TOTAL_SWAP_MB}" -lt 512 && ! -f /swapfile
 fi
 
 # ==============================================================================
-# 4. Install Paket Sistem: PHP 8.3-FPM (Resmi Ubuntu 24.04), Composer & DB
+# 4. Install Paket Sistem: PHP 8.4-FPM (ppa:ondrej/php), Composer & DB
 # ==============================================================================
-log_info "Memperbarui repository APT dan memasang PHP ${PHP_VER}-FPM beserta ekstensi..."
+log_info "Menambahkan PPA ondrej/php dan memasang PHP ${PHP_VER}-FPM beserta ekstensi..."
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -y
 apt-get install -y --no-install-recommends \
-    ca-certificates curl git unzip rsync gnupg lsb-release \
+    ca-certificates curl git unzip rsync gnupg lsb-release software-properties-common sqlite3
+
+if ! grep -rq "ondrej/php" /etc/apt/sources.list /etc/apt/sources.list.d/ 2>/dev/null; then
+    LC_ALL=C.UTF-8 add-apt-repository -y ppa:ondrej/php
+    apt-get update -y
+fi
+
+apt-get install -y --no-install-recommends \
     "php${PHP_VER}-fpm" "php${PHP_VER}-cli" "php${PHP_VER}-common" \
     "php${PHP_VER}-mysql" "php${PHP_VER}-sqlite3" "php${PHP_VER}-gd" \
     "php${PHP_VER}-mbstring" "php${PHP_VER}-xml" "php${PHP_VER}-curl" \
-    "php${PHP_VER}-zip" "php${PHP_VER}-bcmath" "php${PHP_VER}-intl" \
-    sqlite3
+    "php${PHP_VER}-zip" "php${PHP_VER}-bcmath" "php${PHP_VER}-intl"
+
+# Pastikan CLI default mengarah ke PHP 8.4 (penting bila PHP 8.3 sebelumnya sudah terpasang)
+update-alternatives --set php "/usr/bin/php${PHP_VER}" >/dev/null 2>&1 || true
+update-alternatives --set phar "/usr/bin/phar${PHP_VER}" >/dev/null 2>&1 || true
+update-alternatives --set phar.phar "/usr/bin/phar.phar${PHP_VER}" >/dev/null 2>&1 || true
+
+# Nonaktifkan php8.3-fpm bila sebelumnya terpasang agar hemat RAM
+if systemctl is-active --quiet php8.3-fpm 2>/dev/null; then
+    systemctl disable --now php8.3-fpm || true
+fi
+
+if ! php -r 'exit(version_compare(PHP_VERSION, "8.4.1", ">=") ? 0 : 1);'; then
+    log_err "Versi PHP CLI aktif ($(php -r 'echo PHP_VERSION;')) masih di bawah 8.4.1."
+    exit 1
+fi
 
 if ! command -v composer >/dev/null 2>&1; then
     log_info "Memasang Composer..."
@@ -521,7 +542,7 @@ ${CADDY_SITE} {
 }
 EOF
 
-    # Wajib: tambahkan user caddy ke grup www-data agar bisa mengakses /run/php/php8.3-fpm.sock (mencegah 502)
+    # Wajib: tambahkan user caddy ke grup www-data agar bisa mengakses /run/php/php8.4-fpm.sock (mencegah 502)
     usermod -aG www-data caddy || true
 
     caddy validate --config /etc/caddy/Caddyfile

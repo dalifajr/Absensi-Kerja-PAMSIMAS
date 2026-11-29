@@ -1,6 +1,6 @@
 # Panduan Deployment Ubuntu 24.04 LTS + Custom Domain (HTTPS Otomatis)
 
-Panduan ini menyiapkan aplikasi **Absensi Kerja HAMP PAMSIMAS 2026 (Laravel 13)** di server **Ubuntu 24.04 LTS** dengan domain custom, SSL HTTPS otomatis (Let's Encrypt via Caddy atau Nginx+Certbot), PHP 8.3-FPM bawaan Ubuntu 24.04, MariaDB/SQLite, dan backup harian otomatis.
+Panduan ini menyiapkan aplikasi **Absensi Kerja HAMP PAMSIMAS 2026 (Laravel 13)** di server **Ubuntu 24.04 LTS** dengan domain custom, SSL HTTPS otomatis (Let's Encrypt via Caddy atau Nginx+Certbot), PHP 8.4-FPM (`ppa:ondrej/php`), MariaDB/SQLite, dan backup harian otomatis.
 
 ---
 

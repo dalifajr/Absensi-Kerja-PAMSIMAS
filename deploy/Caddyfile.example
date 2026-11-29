@@ -6,7 +6,7 @@ absensi.domainanda.com {
         max_size 48MB
     }
 
-    php_fastcgi unix//run/php/php8.3-fpm.sock
+    php_fastcgi unix//run/php/php8.4-fpm.sock
     file_server
 
     header {
