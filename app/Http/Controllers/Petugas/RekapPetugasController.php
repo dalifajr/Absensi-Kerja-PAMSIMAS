@@ -31,13 +31,15 @@ class RekapPetugasController extends Controller
         [$start, $end] = $this->resolveDateRange($request);
         $setting = ProjectSetting::current();
         $rekap = $metricsService->getHokRecap($start, $end);
+        $metrics = $metricsService->getDashboardMetrics();
 
-        $pdfBinary = $pdfService->renderRekapPdf($setting, $rekap, false);
+        $pdfBinary = $pdfService->renderRekapPdf($setting, $rekap, false, $metrics);
         $filename = "rekap-absensi-petugas-{$rekap['start_date']}-sd-{$rekap['end_date']}.pdf";
+        $disposition = $request->query('mode') === 'preview' ? 'inline' : 'attachment';
 
         return response($pdfBinary, 200, [
             'Content-Type' => 'application/pdf',
-            'Content-Disposition' => "attachment; filename=\"{$filename}\"",
+            'Content-Disposition' => "{$disposition}; filename=\"{$filename}\"",
         ]);
     }
 

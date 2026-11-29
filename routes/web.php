@@ -74,9 +74,10 @@ Route::prefix('admin')->name('admin.')->group(function () {
         Route::put('/petugas/{petuga}', [PetugasController::class, 'update'])->name('petugas.update');
         Route::delete('/petugas/{petuga}', [PetugasController::class, 'destroy'])->name('petugas.destroy');
 
-        // Kelola Penerima Bantuan + Import PDF + Export CSV Progres SR
+        // Kelola Penerima Bantuan + Import PDF + Export CSV & PDF Progres SR
         Route::get('/penerima', [PenerimaBantuanController::class, 'index'])->name('penerima.index');
         Route::get('/penerima/export', [PenerimaBantuanController::class, 'exportCsv'])->name('penerima.export');
+        Route::get('/penerima/pdf', [PenerimaBantuanController::class, 'exportPdf'])->name('penerima.pdf');
         Route::post('/penerima', [PenerimaBantuanController::class, 'store'])->name('penerima.store');
         Route::put('/penerima/{penerima}', [PenerimaBantuanController::class, 'update'])->name('penerima.update');
         Route::delete('/penerima/{penerima}', [PenerimaBantuanController::class, 'destroy'])->name('penerima.destroy');

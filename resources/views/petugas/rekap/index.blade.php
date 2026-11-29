@@ -12,7 +12,10 @@
                 s/d {{ \Carbon\Carbon::parse($rekap['end_date'])->translatedFormat('d M Y') }}
             </p>
         </div>
-        <a href="{{ route('petugas.rekap.pdf', ['start_date' => $rekap['start_date'], 'end_date' => $rekap['end_date']]) }}" class="btn btn-primary btn-sm">Download PDF</a>
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <a href="{{ route('petugas.rekap.pdf', ['start_date' => $rekap['start_date'], 'end_date' => $rekap['end_date']]) }}" class="btn btn-primary btn-sm">Download PDF</a>
+            <a href="{{ route('petugas.rekap.pdf', ['start_date' => $rekap['start_date'], 'end_date' => $rekap['end_date'], 'mode' => 'preview']) }}" target="_blank" rel="noopener" class="btn btn-outlined btn-sm">Pratinjau PDF</a>
+        </div>
     </div>
 
     <section class="card">

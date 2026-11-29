@@ -31,13 +31,15 @@ class RekapHokController extends Controller
         [$startDate, $endDate] = $this->resolveDateRange($request);
         $setting = ProjectSetting::current();
         $rekap = $metricsService->getHokRecap($startDate, $endDate);
+        $metrics = $metricsService->getDashboardMetrics();
 
-        $pdfBinary = $pdfService->renderRekapPdf($setting, $rekap, true);
+        $pdfBinary = $pdfService->renderRekapPdf($setting, $rekap, true, $metrics);
         $filename = "rekap-absensi-hok-{$rekap['start_date']}-sd-{$rekap['end_date']}.pdf";
+        $disposition = $request->query('mode') === 'preview' ? 'inline' : 'attachment';
 
         return response($pdfBinary, 200, [
             'Content-Type' => 'application/pdf',
-            'Content-Disposition' => "attachment; filename=\"{$filename}\"",
+            'Content-Disposition' => "{$disposition}; filename=\"{$filename}\"",
         ]);
     }
 

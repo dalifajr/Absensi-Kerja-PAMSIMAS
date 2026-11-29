@@ -3,13 +3,17 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Models\AbsensiKegiatan;
 use App\Models\PenerimaBantuan;
 use App\Models\ProjectSetting;
+use App\Services\CsvExportHelper;
 use App\Services\PdfPenerimaParser;
+use App\Services\RekapPdfService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
+use Illuminate\Support\Collection;
 use Illuminate\View\View;
-use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class PenerimaBantuanController extends Controller
 {
@@ -239,62 +243,187 @@ class PenerimaBantuanController extends Controller
             ->with('success', $msg);
     }
 
-    public function exportCsv(): StreamedResponse
+    public function exportCsv(Request $request): Response
     {
-        $rows = PenerimaBantuan::query()
+        [$rows] = $this->queryForExport($request);
+        $delimiter = CsvExportHelper::resolveDelimiter($request->query('delimiter'));
+
+        $headers = [
+            'No',
+            'No Urut PDF',
+            'ID CPM',
+            'Nama Penerima Manfaat',
+            'Lokasi Titik',
+            'Desa',
+            'Kecamatan',
+            'Titik Nol',
+            'Pemasangan Klem Seadel',
+            'Penggalian Pipa SR',
+            'Pemasangan Rangkaian SR',
+            'Pengecoran',
+            'Serah Terima',
+            'Progress SR (%)',
+            'Status SR',
+            'Tanggal Selesai',
+            'Jumlah Laporan',
+            'Jumlah Foto',
+        ];
+
+        $dataRows = [];
+        $totalLaporan = 0;
+        $totalFotoAll = 0;
+        $totalSelesai = 0;
+
+        foreach ($rows as $i => $item) {
+            $fotoCount = $item->absensiKegiatan->sum(fn ($k) => $k->fotoKegiatan->count());
+            $prog = $item->srProgress();
+            $completedSet = array_flip($prog['completed']);
+
+            $totalLaporan += (int) $item->absensi_kegiatan_count;
+            $totalFotoAll += $fotoCount;
+            if ($item->status === PenerimaBantuan::STATUS_SELESAI) {
+                $totalSelesai++;
+            }
+
+            $row = [
+                $i + 1,
+                $item->no_urut_pdf ?? '-',
+                $item->id_cpm ? "'" . $item->id_cpm : '-',
+                $item->nama,
+                $item->lokasi_titik ?? '-',
+                $item->desa,
+                $item->kecamatan,
+            ];
+
+            foreach (AbsensiKegiatan::TAHAP_SR as $tahap) {
+                $row[] = isset($completedSet[$tahap]) ? 'Selesai' : 'Belum';
+            }
+
+            $row[] = $prog['percent'] . '%';
+            $row[] = $item->statusLabel();
+            $row[] = $item->tanggal_selesai?->toDateString() ?? '-';
+            $row[] = (int) $item->absensi_kegiatan_count;
+            $row[] = $fotoCount;
+
+            $dataRows[] = $row;
+        }
+
+        $dataRows[] = [
+            '',
+            '',
+            '',
+            'TOTAL KESELURUHAN (' . $rows->count() . ' Penerima)',
+            '',
+            '',
+            '',
+            '',
+            '',
+            '',
+            '',
+            '',
+            '',
+            '',
+            $totalSelesai . ' Selesai',
+            '',
+            $totalLaporan,
+            $totalFotoAll,
+        ];
+
+        $csvContent = CsvExportHelper::build($headers, $dataRows, $delimiter);
+        $filename = 'progres-penerima-sr-' . now()->format('Y-m-d') . '.csv';
+
+        return response($csvContent, 200, [
+            'Content-Type' => 'text/csv; charset=UTF-8',
+            'Content-Disposition' => "attachment; filename=\"{$filename}\"",
+        ]);
+    }
+
+    public function exportPdf(Request $request, RekapPdfService $pdfService): Response
+    {
+        [$rows, $filterLabel] = $this->queryForExport($request);
+        $setting = ProjectSetting::current();
+
+        $totalRows = $rows->count();
+        $selesai = 0;
+        $progres = 0;
+        $belum = 0;
+        $totalTahapDone = 0;
+        $totalFoto = 0;
+        $stageCounts = array_fill_keys(AbsensiKegiatan::TAHAP_SR, 0);
+
+        foreach ($rows as $item) {
+            if ($item->status === PenerimaBantuan::STATUS_SELESAI) {
+                $selesai++;
+            } elseif ($item->status === PenerimaBantuan::STATUS_PROGRES) {
+                $progres++;
+            } else {
+                $belum++;
+            }
+
+            $prog = $item->srProgress();
+            $totalTahapDone += $prog['completed_count'];
+            foreach ($prog['completed'] as $stage) {
+                if (isset($stageCounts[$stage])) {
+                    $stageCounts[$stage]++;
+                }
+            }
+            $totalFoto += $item->absensiKegiatan->sum(fn ($k) => $k->fotoKegiatan->count());
+        }
+
+        $totalTahapTarget = $totalRows * count(AbsensiKegiatan::TAHAP_SR);
+        $summary = [
+            'total_rows' => $totalRows,
+            'selesai' => $selesai,
+            'progres' => $progres,
+            'belum' => $belum,
+            'total_tahap_done' => $totalTahapDone,
+            'total_tahap_target' => $totalTahapTarget,
+            'avg_percent' => $totalTahapTarget > 0 ? (int) round(($totalTahapDone / $totalTahapTarget) * 100) : 0,
+            'total_foto' => $totalFoto,
+            'stage_counts' => $stageCounts,
+        ];
+
+        $pdfBinary = $pdfService->renderProgresPenerimaPdf($setting, $rows, $summary, $filterLabel);
+        $filename = 'laporan-progres-penerima-sr-' . now()->format('Y-m-d') . '.pdf';
+        $disposition = $request->query('mode') === 'preview' ? 'inline' : 'attachment';
+
+        return response($pdfBinary, 200, [
+            'Content-Type' => 'application/pdf',
+            'Content-Disposition' => "{$disposition}; filename=\"{$filename}\"",
+        ]);
+    }
+
+    /**
+     * @return array{0: Collection<int, PenerimaBantuan>, 1: string|null}
+     */
+    private function queryForExport(Request $request): array
+    {
+        $search = trim((string) $request->query('q', ''));
+        $status = (string) $request->query('status', '');
+
+        $query = PenerimaBantuan::query()
             ->withCount('absensiKegiatan')
             ->with([
-                'absensiKegiatan' => fn ($q) => $q->withCount('fotoKegiatan')->with('fotoKegiatan:id,absensi_kegiatan_id,tahap_pekerjaan'),
+                'absensiKegiatan:id,penerima_bantuan_id,tahap_pekerjaan,tahapan_pekerjaan',
+                'absensiKegiatan.fotoKegiatan:id,absensi_kegiatan_id,tahap_pekerjaan',
             ])
+            ->search($search);
+
+        $filters = [];
+        if (in_array($status, [PenerimaBantuan::STATUS_BELUM, PenerimaBantuan::STATUS_PROGRES, PenerimaBantuan::STATUS_SELESAI], true)) {
+            $query->where('status', $status);
+            $filters[] = 'Status ' . ucfirst($status);
+        }
+        if ($search !== '') {
+            $filters[] = 'Kata kunci "' . $search . '"';
+        }
+
+        $rows = $query
             ->orderByRaw('CASE WHEN no_urut_pdf IS NULL THEN 1 ELSE 0 END')
             ->orderBy('no_urut_pdf')
             ->orderBy('nama')
             ->get();
 
-        $filename = 'progres-penerima-sr-' . now()->format('Y-m-d') . '.csv';
-
-        return response()->streamDownload(function () use ($rows) {
-            $out = fopen('php://output', 'w');
-            fwrite($out, "\xEF\xBB\xBF");
-            fputcsv($out, [
-                'No',
-                'No Urut PDF',
-                'ID CPM',
-                'Nama Penerima Manfaat',
-                'Lokasi Titik',
-                'Desa',
-                'Kecamatan',
-                'Status SR',
-                'Progress SR (%)',
-                'Tahap Selesai',
-                'Tanggal Selesai',
-                'Jumlah Laporan',
-                'Jumlah Foto',
-            ]);
-
-            foreach ($rows as $i => $item) {
-                $totalFoto = $item->absensiKegiatan->sum('foto_kegiatan_count');
-                $prog = $item->srProgress();
-                fputcsv($out, [
-                    $i + 1,
-                    $item->no_urut_pdf ?? '-',
-                    $item->id_cpm ? "'" . $item->id_cpm : '-',
-                    $item->nama,
-                    $item->lokasi_titik ?? '-',
-                    $item->desa,
-                    $item->kecamatan,
-                    $item->statusLabel(),
-                    $prog['percent'] . '%',
-                    $prog['completed_count'] . '/' . $prog['total'] . (count($prog['completed']) ? ' (' . implode(', ', $prog['completed']) . ')' : ''),
-                    $item->tanggal_selesai?->toDateString() ?? '-',
-                    $item->absensi_kegiatan_count,
-                    $totalFoto,
-                ]);
-            }
-
-            fclose($out);
-        }, $filename, [
-            'Content-Type' => 'text/csv; charset=UTF-8',
-        ]);
+        return [$rows, count($filters) ? implode(' & ', $filters) : null];
     }
 }

@@ -14,6 +14,7 @@
         </div>
         <div class="no-print" style="display:flex; gap:8px; flex-wrap:wrap;">
             <a href="{{ route('admin.rekap-hok.pdf', ['start_date' => $rekap['start_date'], 'end_date' => $rekap['end_date']]) }}" class="btn btn-primary btn-sm">Download PDF</a>
+            <a href="{{ route('admin.rekap-hok.pdf', ['start_date' => $rekap['start_date'], 'end_date' => $rekap['end_date'], 'mode' => 'preview']) }}" target="_blank" rel="noopener" class="btn btn-outlined btn-sm">Pratinjau PDF</a>
         </div>
     </div>
 

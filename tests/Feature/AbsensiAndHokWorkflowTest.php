@@ -8,6 +8,7 @@ use App\Models\PenerimaBantuan;
 use App\Models\Petugas;
 use App\Models\ProjectSetting;
 use App\Models\User;
+use App\Services\CsvExportHelper;
 use App\Services\ProjectMetricsService;
 use Database\Seeders\DatabaseSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -292,18 +293,47 @@ class AbsensiAndHokWorkflowTest extends TestCase
             ->assertSee('Titik nol')
             ->assertSee('Penimbunan pipa');
 
-        // Output Rekap Absensi Admin & Petugas berupa file PDF valid (%PDF-)
+        // Output Rekap Absensi Admin & Petugas berupa file PDF valid (%PDF-), dukung download & preview inline
         $adminPdf = $this->get('/admin/rekap-hok/pdf?start_date=2026-11-01&end_date=2026-11-30');
         $adminPdf->assertOk();
         $this->assertStringContainsString('application/pdf', (string) $adminPdf->headers->get('content-type'));
+        $this->assertStringContainsString('attachment;', (string) $adminPdf->headers->get('content-disposition'));
         $this->assertStringStartsWith('%PDF-', (string) $adminPdf->getContent());
+
+        $adminPdfPreview = $this->get('/admin/rekap-hok/pdf?start_date=2026-11-01&end_date=2026-11-30&mode=preview');
+        $adminPdfPreview->assertOk();
+        $this->assertStringContainsString('inline;', (string) $adminPdfPreview->headers->get('content-disposition'));
+        $this->assertStringStartsWith('%PDF-', (string) $adminPdfPreview->getContent());
 
         $petugasPdf = $this->get('/petugas/rekap/pdf?start_date=2026-11-01&end_date=2026-11-30');
         $petugasPdf->assertOk();
         $this->assertStringContainsString('application/pdf', (string) $petugasPdf->headers->get('content-type'));
         $this->assertStringStartsWith('%PDF-', (string) $petugasPdf->getContent());
 
-        $this->get('/admin/penerima/export')->assertOk();
+        // Export CSV Progres SR memakai UTF-8 BOM + delimiter ';' (Excel Indonesia) + 6 kolom tahap terpisah + total
+        $csvResp = $this->get('/admin/penerima/export');
+        $csvResp->assertOk();
+        $csvBody = (string) $csvResp->getContent();
+        $this->assertStringStartsWith("\xEF\xBB\xBF", $csvBody);
+        $this->assertStringContainsString('No;"No Urut PDF";"ID CPM"', $csvBody);
+        $this->assertStringContainsString('"Titik Nol";"Pemasangan Klem Seadel";"Penggalian Pipa SR";"Pemasangan Rangkaian SR";Pengecoran;"Serah Terima"', $csvBody);
+        $this->assertStringContainsString('TOTAL KESELURUHAN', $csvBody);
+
+        // Proteksi CSV Formula Injection
+        $this->assertSame("'=SUM(A1:A5)", CsvExportHelper::sanitizeCell('=SUM(A1:A5)'));
+        $this->assertSame('-', CsvExportHelper::sanitizeCell('-'));
+        $this->assertSame('120.5', CsvExportHelper::sanitizeCell('120.5'));
+
+        // Laporan PDF resmi Matriks Progres Penerima SR (download & preview + filter status)
+        $penerimaPdf = $this->get('/admin/penerima/pdf');
+        $penerimaPdf->assertOk();
+        $this->assertStringContainsString('application/pdf', (string) $penerimaPdf->headers->get('content-type'));
+        $this->assertStringStartsWith('%PDF-', (string) $penerimaPdf->getContent());
+
+        $penerimaPdfFiltered = $this->get('/admin/penerima/pdf?status=selesai&mode=preview');
+        $penerimaPdfFiltered->assertOk();
+        $this->assertStringContainsString('inline;', (string) $penerimaPdfFiltered->headers->get('content-disposition'));
+        $this->assertStringStartsWith('%PDF-', (string) $penerimaPdfFiltered->getContent());
     }
 
     public function test_reverse_geocode_returns_street_address_and_admin_can_reset_all_work(): void
@@ -443,11 +473,17 @@ class AbsensiAndHokWorkflowTest extends TestCase
         for ($i = 0; $i < $zip->numFiles; $i++) {
             $entries[] = $zip->getNameIndex($i);
         }
+        $pdfInZip = (string) $zip->getFromName('00_LAPORAN_PROGRES_SR.pdf');
+        $csvInZip = (string) $zip->getFromName('01_REKAP_PENERIMA_SR.csv');
         $zip->close();
 
         $this->assertContains('00_RINGKASAN_PROYEK.txt', $entries);
+        $this->assertContains('00_LAPORAN_PROGRES_SR.pdf', $entries);
         $this->assertContains('01_REKAP_PENERIMA_SR.csv', $entries);
         $this->assertContains('02_LOG_SEMUA_PEKERJAAN.csv', $entries);
+        $this->assertStringStartsWith('%PDF-', $pdfInZip);
+        $this->assertStringStartsWith("\xEF\xBB\xBF", $csvInZip);
+        $this->assertStringContainsString(';', $csvInZip);
 
         // Pastikan foto SR masuk ke folder penerima masing-masing dengan nama tahap + ringkasan.txt
         $srEntries = array_values(array_filter($entries, fn (string $e) => str_starts_with($e, 'Pemasangan_SR/')));

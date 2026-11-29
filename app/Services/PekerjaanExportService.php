@@ -13,7 +13,8 @@ use ZipArchive;
 class PekerjaanExportService
 {
     public function __construct(
-        private readonly ProjectMetricsService $metricsService
+        private readonly ProjectMetricsService $metricsService,
+        private readonly RekapPdfService $pdfService
     ) {}
 
     /**
@@ -63,6 +64,14 @@ class PekerjaanExportService
 
             if ($scope === 'semua' || $scope === 'sr') {
                 $zip->addFromString('01_REKAP_PENERIMA_SR.csv', $this->buildPenerimaCsv($penerimaList));
+                $zip->addFromString(
+                    '00_LAPORAN_PROGRES_SR.pdf',
+                    $this->pdfService->renderProgresPenerimaPdf(
+                        $setting,
+                        $penerimaList,
+                        $this->buildPenerimaSummary($penerimaList)
+                    )
+                );
             }
 
             // 3. Log Semua Pekerjaan (CSV)
@@ -249,21 +258,97 @@ class PekerjaanExportService
 
     /**
      * @param  \Illuminate\Support\Collection<int, PenerimaBantuan>  $penerimaList
+     * @return array<string, mixed>
+     */
+    private function buildPenerimaSummary($penerimaList): array
+    {
+        $totalRows = $penerimaList->count();
+        $selesai = 0;
+        $progres = 0;
+        $belum = 0;
+        $totalTahapDone = 0;
+        $totalFoto = 0;
+        $stageCounts = array_fill_keys(AbsensiKegiatan::TAHAP_SR, 0);
+
+        foreach ($penerimaList as $item) {
+            if ($item->status === PenerimaBantuan::STATUS_SELESAI) {
+                $selesai++;
+            } elseif ($item->status === PenerimaBantuan::STATUS_PROGRES) {
+                $progres++;
+            } else {
+                $belum++;
+            }
+
+            $prog = $item->srProgress();
+            $totalTahapDone += $prog['completed_count'];
+            foreach ($prog['completed'] as $stage) {
+                if (isset($stageCounts[$stage])) {
+                    $stageCounts[$stage]++;
+                }
+            }
+
+            $totalFoto += $item->absensiKegiatan->sum(fn ($k) => $k->fotoKegiatan->count());
+        }
+
+        $totalTahapTarget = $totalRows * count(AbsensiKegiatan::TAHAP_SR);
+        $avgPercent = $totalTahapTarget > 0 ? (int) round(($totalTahapDone / $totalTahapTarget) * 100) : 0;
+
+        return [
+            'total_rows' => $totalRows,
+            'selesai' => $selesai,
+            'progres' => $progres,
+            'belum' => $belum,
+            'total_tahap_done' => $totalTahapDone,
+            'total_tahap_target' => $totalTahapTarget,
+            'avg_percent' => $avgPercent,
+            'total_foto' => $totalFoto,
+            'stage_counts' => $stageCounts,
+        ];
+    }
+
+    /**
+     * @param  \Illuminate\Support\Collection<int, PenerimaBantuan>  $penerimaList
      */
     private function buildPenerimaCsv($penerimaList): string
     {
-        $fp = fopen('php://temp', 'r+');
-        fwrite($fp, "\xEF\xBB\xBF");
-        fputcsv($fp, [
-            'No', 'No Urut PDF', 'ID CPM', 'Nama Penerima Manfaat', 'Lokasi Titik',
-            'Desa', 'Kecamatan', 'Status SR', 'Progress (%)', 'Tahap Selesai',
-            'Tanggal Selesai', 'Jumlah Laporan', 'Jumlah Foto',
-        ]);
+        $headers = [
+            'No',
+            'No Urut PDF',
+            'ID CPM',
+            'Nama Penerima Manfaat',
+            'Lokasi Titik',
+            'Desa',
+            'Kecamatan',
+            'Titik Nol',
+            'Pemasangan Klem Seadel',
+            'Penggalian Pipa SR',
+            'Pemasangan Rangkaian SR',
+            'Pengecoran',
+            'Serah Terima',
+            'Progress (%)',
+            'Status SR',
+            'Tanggal Selesai',
+            'Jumlah Laporan',
+            'Jumlah Foto',
+        ];
+
+        $rows = [];
+        $totalLaporan = 0;
+        $totalFotoAll = 0;
+        $totalSelesai = 0;
 
         foreach ($penerimaList as $i => $p) {
             $prog = $p->srProgress();
-            $totalFoto = $p->absensiKegiatan->sum(fn ($k) => $k->fotoKegiatan->count());
-            fputcsv($fp, [
+            $completedSet = array_flip($prog['completed']);
+            $laporanCount = $p->absensiKegiatan->count();
+            $fotoCount = $p->absensiKegiatan->sum(fn ($k) => $k->fotoKegiatan->count());
+            $totalLaporan += $laporanCount;
+            $totalFotoAll += $fotoCount;
+            if ($p->status === PenerimaBantuan::STATUS_SELESAI) {
+                $totalSelesai++;
+            }
+
+            $row = [
                 $i + 1,
                 $p->no_urut_pdf ?? '-',
                 $p->id_cpm ? "'" . $p->id_cpm : '-',
@@ -271,20 +356,43 @@ class PekerjaanExportService
                 $p->lokasi_titik ?? '-',
                 $p->desa,
                 $p->kecamatan,
-                $p->statusLabel(),
-                $prog['percent'] . '%',
-                count($prog['completed']) ? implode(', ', $prog['completed']) : '-',
-                $p->tanggal_selesai?->toDateString() ?? '-',
-                $p->absensiKegiatan->count(),
-                $totalFoto,
-            ]);
+            ];
+
+            foreach (AbsensiKegiatan::TAHAP_SR as $tahap) {
+                $row[] = isset($completedSet[$tahap]) ? 'Selesai' : 'Belum';
+            }
+
+            $row[] = $prog['percent'] . '%';
+            $row[] = $p->statusLabel();
+            $row[] = $p->tanggal_selesai?->toDateString() ?? '-';
+            $row[] = $laporanCount;
+            $row[] = $fotoCount;
+
+            $rows[] = $row;
         }
 
-        rewind($fp);
-        $csv = (string) stream_get_contents($fp);
-        fclose($fp);
+        $rows[] = [
+            '',
+            '',
+            '',
+            'TOTAL KESELURUHAN (' . $penerimaList->count() . ' Penerima)',
+            '',
+            '',
+            '',
+            '',
+            '',
+            '',
+            '',
+            '',
+            '',
+            '',
+            $totalSelesai . ' Selesai',
+            '',
+            $totalLaporan,
+            $totalFotoAll,
+        ];
 
-        return $csv;
+        return CsvExportHelper::build($headers, $rows);
     }
 
     /**
@@ -292,17 +400,16 @@ class PekerjaanExportService
      */
     private function buildKegiatanCsv($kegiatanList): string
     {
-        $fp = fopen('php://temp', 'r+');
-        fwrite($fp, "\xEF\xBB\xBF");
-        fputcsv($fp, [
+        $headers = [
             'No', 'Tanggal', 'Jenis Pekerjaan', 'Penerima Manfaat / Segmen',
             'Tahap Pekerjaan', 'Lokasi Titik', 'Panjang Pipa (m)',
             'Jumlah Petugas', 'Daftar Petugas Hadir', 'Jumlah Foto', 'Catatan',
-        ]);
+        ];
 
+        $rows = [];
         foreach ($kegiatanList as $i => $k) {
             $stages = $k->allTahap();
-            fputcsv($fp, [
+            $rows[] = [
                 $i + 1,
                 $k->tanggal->toDateString(),
                 $k->jenisLabel(),
@@ -314,14 +421,10 @@ class PekerjaanExportService
                 $k->petugas->pluck('nama')->implode(', '),
                 $k->fotoKegiatan->count(),
                 $k->detail_kegiatan,
-            ]);
+            ];
         }
 
-        rewind($fp);
-        $csv = (string) stream_get_contents($fp);
-        fclose($fp);
-
-        return $csv;
+        return CsvExportHelper::build($headers, $rows);
     }
 
     private function sanitizeSegment(string $value): string
