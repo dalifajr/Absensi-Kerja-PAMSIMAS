@@ -105,12 +105,19 @@
                             @endforeach
                         </div>
                     @endif
-                    @if($k->isBerjalan())
+                    @if($k->isBerjalan() && $k->isToday())
                         <div style="margin-top:10px; padding-top:8px; border-top:1px solid var(--surface-container-high); display:flex; gap:8px; flex-wrap:wrap;">
                             <a href="{{ route('petugas.absensi.resume', $k) }}" class="btn btn-primary btn-sm" style="flex:1;">+ Lanjutkan Foto</a>
                             <form method="POST" action="{{ route('petugas.absensi.selesai', $k) }}" style="margin:0; flex:1;">
                                 @csrf
                                 <button type="submit" class="btn btn-success btn-sm btn-full">Selesai Hari Ini</button>
+                            </form>
+                        </div>
+                    @elseif($k->isBerjalan())
+                        <div style="margin-top:10px; padding-top:8px; border-top:1px solid var(--surface-container-high); display:flex; gap:8px; flex-wrap:wrap;">
+                            <form method="POST" action="{{ route('petugas.absensi.selesai', $k) }}" style="margin:0; flex:1;">
+                                @csrf
+                                <button type="submit" class="btn btn-success btn-sm btn-full">Tandai Selesai (Sesi Kemarin)</button>
                             </form>
                         </div>
                     @endif

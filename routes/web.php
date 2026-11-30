@@ -50,6 +50,7 @@ Route::prefix('petugas')->name('petugas.')->group(function () {
         Route::post('/absensi/{absensi}/lanjutkan', [AbsensiController::class, 'appendProgress'])->name('absensi.append');
         Route::post('/absensi/{absensi}/selesai', [AbsensiController::class, 'markDoneToday'])->name('absensi.selesai');
         Route::post('/absensi/{absensi}/buka-kembali', [AbsensiController::class, 'reopenToday'])->name('absensi.reopen');
+        Route::delete('/absensi/{absensi}/foto/{foto}', [AbsensiController::class, 'destroyActivePhoto'])->name('absensi.foto.destroy');
         Route::get('/geocode/reverse', [GeocodeController::class, 'reverse'])->name('geocode.reverse');
 
         // Menu Gabungan: Daftar Pekerjaan & List Penerima Bantuan

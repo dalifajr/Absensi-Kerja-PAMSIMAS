@@ -16,6 +16,26 @@
     {{-- Error Banner Async --}}
     <div id="resumeErrorBanner" class="alert alert-error" style="display:none;" role="alert"></div>
 
+    {{-- Peringatan Keras Jika Sesi Berasal dari Hari Sebelumnya (Proteksi HOK Hari Ini) --}}
+    @if(! $absensi->isToday())
+        <div class="alert alert-warning" style="font-size:13px;">
+            <div style="font-weight:800; margin-bottom:4px;">Perhatian: Ini Sesi Tanggal {{ $absensi->tanggal->translatedFormat('d M Y') }} (Bukan Hari Ini)</div>
+            <p style="margin:0 0 10px;">
+                Menambahkan foto di halaman ini akan tercatat ke tanggal <strong>{{ $absensi->tanggal->translatedFormat('d M Y') }}</strong> dan <strong>tidak menambah HOK untuk hari ini</strong>.
+                Jika Anda sedang mengerjakan lanjutan hari ini, tutup sesi lama ini lalu mulai sesi baru hari ini.
+            </p>
+            <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                @if($absensi->isBerjalan())
+                    <form method="POST" action="{{ route('petugas.absensi.selesai', $absensi) }}" style="margin:0;">
+                        @csrf
+                        <button type="submit" class="btn btn-success btn-sm">Tutup Sesi Kemarin</button>
+                    </form>
+                @endif
+                <a href="{{ route('petugas.absensi.create', $absensi->penerima_bantuan_id ? ['penerima_id' => $absensi->penerima_bantuan_id] : []) }}" class="btn btn-primary btn-sm">Buat Sesi Baru Hari Ini</a>
+            </div>
+        </div>
+    @endif
+
     {{-- Kartu Info Sesi Aktif --}}
     <section class="card" style="border-color:var(--primary);">
         <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px; flex-wrap:wrap;">
@@ -58,12 +78,19 @@
         </div>
         <div id="stageChecklistGrid" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(150px, 1fr)); gap:6px;"></div>
         <div id="serahTerimaLockNote" style="display:none; margin-top:10px; font-size:12px; font-weight:600; padding:8px 10px; border-radius:8px;"></div>
+        <div id="allStagesDoneHint" class="alert alert-success" style="display:none; margin:10px 0 0; font-size:12px;">
+            Seluruh tahapan dokumentasi sudah lengkap! Disarankan menekan tombol hijau <strong>Simpan &amp; Selesai Hari Ini</strong>.
+        </div>
     </section>
 
     {{-- Foto yang Sudah Diunggah pada Sesi Ini --}}
+    @php($canDeleteTodayPhoto = $absensi->isBerjalan() && $absensi->isToday() && $absensi->fotoKegiatan->count() > 1)
     <section class="card">
-        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px; flex-wrap:wrap;">
             <h2 class="section-title" style="margin:0;">Foto Tersimpan di Sesi Ini ({{ $absensi->fotoKegiatan->count() }})</h2>
+            @if($canDeleteTodayPhoto)
+                <span class="muted" style="font-size:11px;">Ketuk &times; jika ada foto salah/buram</span>
+            @endif
         </div>
         @if($absensi->fotoKegiatan->isEmpty())
             <div class="muted" style="font-size:13px;">Belum ada foto tersimpan.</div>
@@ -71,10 +98,17 @@
             <div class="photo-grid">
                 @foreach($absensi->fotoKegiatan as $foto)
                     @php($capStage = $foto->tahap_pekerjaan ?: $absensi->tahap_pekerjaan)
-                    <div class="photo-thumb-card" style="cursor:pointer;" onclick="window.openPhotoLightbox('{{ $foto->url() }}', '{{ addslashes(($absensi->penerimaBantuan?->nama ?? $absensi->jenisLabel()) . ($capStage ? ' - ' . $capStage : '')) }}')">
-                        <img src="{{ $foto->url() }}" alt="Foto tersimpan" loading="lazy">
+                    <div class="photo-thumb-card">
+                        <img src="{{ $foto->url() }}" alt="Foto tersimpan" loading="lazy" style="cursor:pointer;" onclick="window.openPhotoLightbox('{{ $foto->url() }}', '{{ addslashes(($absensi->penerimaBantuan?->nama ?? $absensi->jenisLabel()) . ($capStage ? ' - ' . $capStage : '')) }}')">
                         @if($capStage)
                             <span style="position:absolute; left:6px; bottom:6px; right:6px; background:rgba(15,23,42,0.82); color:#fff; font-size:11px; font-weight:700; padding:3px 6px; border-radius:6px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">{{ $capStage }}</span>
+                        @endif
+                        @if($canDeleteTodayPhoto)
+                            <form method="POST" action="{{ route('petugas.absensi.foto.destroy', [$absensi, $foto]) }}" onsubmit="return confirm('Hapus foto ini dari sesi berjalan hari ini?')" style="margin:0;">
+                                @csrf
+                                @method('DELETE')
+                                <button type="submit" class="photo-remove-btn" title="Hapus foto salah">&times;</button>
+                            </form>
                         @endif
                     </div>
                 @endforeach
@@ -84,6 +118,7 @@
 
     <form id="resumeForm" method="POST" action="{{ route('petugas.absensi.append', $absensi) }}" enctype="multipart/form-data" class="stack">
         @csrf
+        <input type="hidden" name="resume_token" id="resumeTokenInput" value="{{ $resumeToken }}">
         <input type="hidden" name="latitude" id="latInput" value="{{ $absensi->latitude }}">
         <input type="hidden" name="longitude" id="lngInput" value="{{ $absensi->longitude }}">
         <input type="hidden" name="status_sesi" id="statusSesiInput" value="berjalan">
@@ -115,11 +150,20 @@
                 <span id="photoCountBadge" class="badge badge-neutral">0 foto baru</span>
             </div>
 
-            <div class="card-tonal" style="margin-bottom:12px; display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
-                <div style="font-size:13px;" id="gpsStatusText">Mencari lokasi GPS perangkat untuk watermark...</div>
-                <div style="display:flex; gap:6px; flex-wrap:wrap;">
-                    <button type="button" id="retryGpsBtn" class="btn btn-outlined btn-sm" style="min-height:36px; font-size:12px;">Perbarui GPS</button>
-                    <button type="button" id="rewatermarkAllBtn" class="btn btn-tonal btn-sm" style="min-height:36px; font-size:12px; display:none;">Perbarui Watermark</button>
+            <div class="card-tonal" style="margin-bottom:12px;">
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+                    <div style="font-size:13px;" id="gpsStatusText">Mencari lokasi GPS perangkat untuk watermark...</div>
+                    <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                        <button type="button" id="retryGpsBtn" class="btn btn-outlined btn-sm" style="min-height:36px; font-size:12px;">Perbarui GPS</button>
+                        <button type="button" id="rewatermarkAllBtn" class="btn btn-tonal btn-sm" style="min-height:36px; font-size:12px; display:none;">Perbarui Watermark</button>
+                    </div>
+                </div>
+                <label style="display:flex; align-items:center; gap:8px; margin-top:8px; padding-top:8px; border-top:1px solid var(--outline-variant); font-size:12px; cursor:pointer;">
+                    <input type="checkbox" id="useGpsWatermarkCb" checked style="width:18px; height:18px; accent-color:var(--primary);">
+                    <span>Sertakan alamat &amp; koordinat GPS perangkat di watermark</span>
+                </label>
+                <div id="gpsOutsideWarning" class="alert alert-warning" style="display:none; margin:8px 0 0; font-size:12px; padding:8px 10px;">
+                    Lokasi GPS perangkat terdeteksi di luar <strong>Desa {{ $setting->desa_default }} / Kec. {{ $setting->kecamatan_default }}</strong>. Lepas centang GPS di atas bila mengunggah galeri dari luar lokasi proyek.
                 </div>
             </div>
 
@@ -296,19 +340,30 @@
             d.innerHTML = `<span style="font-weight:800; flex-shrink:0;">${icon}</span><div style="min-width:0; line-height:1.25;"><div style="font-weight:${(inDb||inBasket)?'700':'600'};">${escapeHtml(opt)}</div><div style="font-size:11px; opacity:0.85;">${sub}</div></div>`;
             gridEl.appendChild(d);
         });
+
+        const doneHintEl = document.getElementById('allStagesDoneHint');
+        if (doneHintEl) {
+            doneHintEl.style.display = merged.length >= STAGE_OPTIONS.length ? 'block' : 'none';
+        }
+    }
+
+    function useGpsForWatermark() {
+        const cb = document.getElementById('useGpsWatermarkCb');
+        return cb ? cb.checked : true;
     }
 
     function buildPhotoMeta(stageName) {
+        const useGps = useGpsForWatermark();
         return {
             jenisPekerjaan: JENIS,
             tahapPekerjaan: stageName || pickNextStage(),
             namaPenerima: NAMA_PENERIMA,
             lokasiTitik: (document.getElementById('lokasiInput')?.value || '').trim(),
-            gpsAddress: gpsAddress || '',
+            gpsAddress: useGps ? (gpsAddress || '') : '',
             desaDefault: DESA_DEFAULT,
             kecamatanDefault: KEC_DEFAULT,
-            latitude: gpsCoords.lat,
-            longitude: gpsCoords.lng,
+            latitude: useGps ? gpsCoords.lat : null,
+            longitude: useGps ? gpsCoords.lng : null,
             tanggalKerja: TANGGAL_KERJA,
         };
     }
@@ -450,6 +505,12 @@
             if (resp.ok && data.ok && data.address) {
                 gpsAddress = data.address;
                 statusEl.innerHTML = `<strong>GPS &amp; Alamat Aktif:</strong> ${escapeHtml(gpsAddress)}`;
+                const outWarn = document.getElementById('gpsOutsideWarning');
+                if (outWarn) {
+                    const lowerAddr = gpsAddress.toLowerCase();
+                    const inProjectArea = lowerAddr.includes((DESA_DEFAULT || '').toLowerCase()) || lowerAddr.includes((KEC_DEFAULT || '').toLowerCase());
+                    outWarn.style.display = inProjectArea ? 'none' : 'block';
+                }
                 return;
             }
         } catch (_) {}

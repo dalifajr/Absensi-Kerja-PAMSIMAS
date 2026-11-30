@@ -146,6 +146,10 @@
                             <div style="display:flex; flex-wrap:wrap; gap:6px;">
                                 <span class="badge {{ $k->isSr() ? 'badge-primary' : 'badge-neutral' }}">{{ $k->jenisLabel() }}</span>
                                 <span class="badge {{ $k->isBerjalan() ? 'badge-progres' : 'badge-selesai' }}">{{ $k->sesiLabel() }}</span>
+                                @if($k->isPipa())
+                                    @php($pipaStageCount = count($k->allTahap()))
+                                    <span class="badge {{ $pipaStageCount >= 3 ? 'badge-selesai' : 'badge-primary' }}">{{ $pipaStageCount }}/3 Tahap Pipa</span>
+                                @endif
                                 @foreach($k->allTahap() as $th)
                                     <span class="badge badge-neutral">{{ $th }}</span>
                                 @endforeach
@@ -193,14 +197,27 @@
                             <div class="muted" style="font-size:12px;">Tidak ada foto dilampirkan.</div>
                         @endif
 
-                        {{-- Tombol Aksi Resume / Tandai Selesai Hari Ini --}}
-                        @if($k->isBerjalan())
+                        {{-- Tombol Aksi Resume / Tandai Selesai Hari Ini (Proteksi Lintas Hari agar HOK Hari Ini Tidak Hilang) --}}
+                        @if($k->isBerjalan() && $k->isToday())
                             <div style="margin-top:12px; padding-top:10px; border-top:1px solid var(--surface-container-high); display:flex; gap:8px; flex-wrap:wrap;">
                                 <a href="{{ route('petugas.absensi.resume', $k) }}" class="btn btn-primary btn-sm" style="flex:1;">+ Lanjutkan Foto</a>
                                 <form method="POST" action="{{ route('petugas.absensi.selesai', $k) }}" onsubmit="return confirm('Tandai pekerjaan ini Selesai untuk Hari Ini?')" style="margin:0; flex:1;">
                                     @csrf
                                     <button type="submit" class="btn btn-success btn-sm btn-full">Selesai Hari Ini</button>
                                 </form>
+                            </div>
+                        @elseif($k->isBerjalan())
+                            <div style="margin-top:12px; padding-top:10px; border-top:1px solid var(--surface-container-high);">
+                                <div class="muted" style="font-size:12px; margin-bottom:8px;">
+                                    Sesi tanggal <strong>{{ $k->tanggal->translatedFormat('d M Y') }}</strong> belum ditutup. Tutup sesi lama ini &amp; buat sesi baru bila melanjutkan pekerjaan hari ini agar HOK hari ini ikut terhitung.
+                                </div>
+                                <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                                    <form method="POST" action="{{ route('petugas.absensi.selesai', $k) }}" style="margin:0; flex:1;">
+                                        @csrf
+                                        <button type="submit" class="btn btn-success btn-sm btn-full">Tandai Selesai</button>
+                                    </form>
+                                    <a href="{{ route('petugas.absensi.create', $k->penerima_bantuan_id ? ['penerima_id' => $k->penerima_bantuan_id] : []) }}" class="btn btn-primary btn-sm" style="flex:1;">Mulai Sesi Hari Ini</a>
+                                </div>
                             </div>
                         @elseif($k->isToday())
                             <div style="margin-top:10px; padding-top:8px; border-top:1px solid var(--surface-container-high); display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">

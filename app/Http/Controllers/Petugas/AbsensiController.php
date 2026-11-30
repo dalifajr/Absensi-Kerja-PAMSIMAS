@@ -12,7 +12,9 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
@@ -153,6 +155,7 @@ class AbsensiController extends Controller
             'photo_stages.*' => ['nullable', 'string', 'in:' . implode(',', $allowedTahap)],
             'penerima_bantuan_id' => ['required_if:jenis_pekerjaan,sr', 'nullable', 'integer', 'exists:penerima_bantuan,id'],
             'lokasi_titik' => ['nullable', 'string', 'max:255'],
+            'lokasi_manual' => ['nullable', 'string', 'max:255'],
             'latitude' => ['nullable', 'numeric', 'between:-90,90'],
             'longitude' => ['nullable', 'numeric', 'between:-180,180'],
             'panjang_pipa_meter' => ['nullable', 'numeric', 'min:0', 'max:100000'],
@@ -212,7 +215,7 @@ class AbsensiController extends Controller
             ? ('Admin: ' . (Auth::user()?->name ?? 'Admin'))
             : 'Portal Petugas (PIN)';
 
-        $kegiatan = DB::transaction(function () use ($validated, $setting, $photoFiles, $photoStages, $tahapanUnik, $recordedBy) {
+        $kegiatan = DB::transaction(function () use ($validated, $request, $setting, $photoFiles, $photoStages, $tahapanUnik, $recordedBy) {
             $lokasiTitik = ! empty($validated['lokasi_titik'])
                 ? $this->dedupeLokasi((string) $validated['lokasi_titik'])
                 : ($setting->desa_default . ', ' . $setting->kecamatan_default);
@@ -269,8 +272,13 @@ class AbsensiController extends Controller
             if ($kegiatan->isSr() && $kegiatan->penerima_bantuan_id) {
                 $penerima = PenerimaBantuan::query()->find($kegiatan->penerima_bantuan_id);
                 if ($penerima) {
-                    if (! empty($validated['lokasi_titik'])) {
-                        $penerima->update(['lokasi_titik' => $this->dedupeLokasi((string) $validated['lokasi_titik'])]);
+                    // Hanya perbarui lokasi_titik master penerima dari patokan manual (cegah alamat GPS luar desa menimpa data penerima)
+                    $manualLokasi = $request->has('lokasi_manual')
+                        ? trim((string) ($validated['lokasi_manual'] ?? ''))
+                        : trim((string) ($validated['lokasi_titik'] ?? ''));
+
+                    if ($manualLokasi !== '') {
+                        $penerima->update(['lokasi_titik' => $this->dedupeLokasi($manualLokasi)]);
                     }
                     $penerima->syncStatusFromHistory();
                 }
@@ -327,6 +335,7 @@ class AbsensiController extends Controller
             'attachedPetugasIds' => $attachedIds,
             'stageOptions' => $stageOptions,
             'completedStages' => $completedStages,
+            'resumeToken' => (string) Str::uuid(),
         ]);
     }
 
@@ -338,6 +347,7 @@ class AbsensiController extends Controller
         $allowedTahap = AbsensiKegiatan::tahapOptions($absensi->jenis_pekerjaan);
 
         $validated = $request->validate([
+            'resume_token' => ['nullable', 'string', 'max:64'],
             'petugas_ids' => ['nullable', 'array', 'min:1'],
             'petugas_ids.*' => ['integer', 'exists:petugas,id'],
             'lokasi_titik' => ['nullable', 'string', 'max:255'],
@@ -356,6 +366,12 @@ class AbsensiController extends Controller
             'photos.*.max' => 'Ukuran maksimal per foto adalah 8 MB.',
         ]);
 
+        // Idempotensi anti-foto-ganda saat retry sinyal lemah di halaman Resume
+        $resumeToken = trim((string) ($validated['resume_token'] ?? ''));
+        if ($resumeToken !== '' && ! Cache::add('resume_idem:' . $resumeToken, true, 600)) {
+            return $this->respondSuccess($request, $absensi, 'Lanjutan pekerjaan ini sudah tersimpan sebelumnya (mencegah duplikasi foto).');
+        }
+
         $photoFiles = $request->file('photos', []);
         $photoCount = is_array($photoFiles) ? count($photoFiles) : 0;
         $photoStages = is_array($validated['photo_stages'] ?? null) ? array_values($validated['photo_stages']) : [];
@@ -366,20 +382,49 @@ class AbsensiController extends Controller
 
         $targetSesi = $validated['status_sesi'] ?? $absensi->status_sesi ?? AbsensiKegiatan::SESI_BERJALAN;
 
-        if ($photoCount === 0 && $targetSesi !== AbsensiKegiatan::SESI_SELESAI && ! $request->filled('panjang_pipa_meter') && ! $request->filled('catatan_tambahan')) {
+        // Cek apakah daftar petugas atau lokasi berubah agar koreksi pekerja susulan tanpa foto baru tetap bisa disimpan
+        $existingPetugasIds = $absensi->petugas()->pluck('petugas.id')->map(fn ($id) => (int) $id)->sort()->values()->all();
+        $incomingPetugasIds = ! empty($validated['petugas_ids'])
+            ? collect($validated['petugas_ids'])->map(fn ($id) => (int) $id)->unique()->sort()->values()->all()
+            : $existingPetugasIds;
+        $petugasChanged = $incomingPetugasIds !== $existingPetugasIds;
+        $lokasiChanged = $request->filled('lokasi_titik')
+            && $this->dedupeLokasi((string) $validated['lokasi_titik']) !== (string) $absensi->lokasi_titik;
+
+        if (
+            $photoCount === 0
+            && $targetSesi !== AbsensiKegiatan::SESI_SELESAI
+            && ! $request->filled('panjang_pipa_meter')
+            && ! $request->filled('catatan_tambahan')
+            && ! $petugasChanged
+            && ! $lokasiChanged
+        ) {
+            if ($resumeToken !== '') {
+                Cache::forget('resume_idem:' . $resumeToken);
+            }
             throw ValidationException::withMessages([
-                'photos' => 'Unggah minimal 1 foto lanjutan, atau klik "Tandai Selesai Hari Ini" bila pekerjaan hari ini sudah cukup.',
+                'photos' => 'Unggah minimal 1 foto lanjutan, ubah data petugas/meter/catatan, atau klik "Simpan & Selesai Hari Ini".',
             ]);
         }
 
         if ($photoCount > 0 && count($newStages) === 0) {
+            if ($resumeToken !== '') {
+                Cache::forget('resume_idem:' . $resumeToken);
+            }
             throw ValidationException::withMessages([
                 'photo_stages' => 'Pilih tahap pekerjaan untuk foto lanjutan yang diunggah.',
             ]);
         }
 
         if ($absensi->isSr() && $absensi->penerima_bantuan_id && in_array('Serah Terima', $newStages, true)) {
-            $this->assertSerahTerimaUnlocked((int) $absensi->penerima_bantuan_id, $newStages);
+            try {
+                $this->assertSerahTerimaUnlocked((int) $absensi->penerima_bantuan_id, $newStages);
+            } catch (ValidationException $e) {
+                if ($resumeToken !== '') {
+                    Cache::forget('resume_idem:' . $resumeToken);
+                }
+                throw $e;
+            }
         }
 
         $setting = ProjectSetting::current();
@@ -443,11 +488,48 @@ class AbsensiController extends Controller
         });
 
         $absensi->refresh();
-        $statusMsg = $absensi->isSelesaiHariIni()
-            ? 'Pekerjaan berhasil diperbarui dan ditandai Selesai untuk Hari Ini.'
-            : "Berhasil menambahkan {$photoCount} foto lanjutan. Sesi tetap Berjalan agar mudah dilanjutkan nanti.";
+        if ($absensi->isSelesaiHariIni()) {
+            $statusMsg = 'Pekerjaan berhasil diperbarui dan ditandai Selesai untuk Hari Ini.';
+        } elseif ($photoCount > 0) {
+            $statusMsg = "Berhasil menambahkan {$photoCount} foto lanjutan. Sesi tetap Berjalan agar mudah dilanjutkan nanti.";
+        } else {
+            $statusMsg = 'Data sesi pekerjaan (petugas/lokasi/catatan) berhasil diperbarui. Sesi tetap Berjalan.';
+        }
 
         return $this->respondSuccess($request, $absensi, $statusMsg);
+    }
+
+    /**
+     * Hapus foto salah oleh Petugas KHUSUS pada sesi yang masih berjalan hari ini (minimal tetap tersisa 1 foto).
+     */
+    public function destroyActivePhoto(AbsensiKegiatan $absensi, FotoKegiatan $foto): RedirectResponse
+    {
+        abort_unless((int) $foto->absensi_kegiatan_id === (int) $absensi->id, 404);
+
+        if (! $absensi->isBerjalan() || ! $absensi->isToday()) {
+            return back()->withErrors([
+                'foto' => 'Penghapusan foto oleh petugas hanya diizinkan pada sesi yang sedang berjalan hari ini. Hubungi Admin untuk moderasi sesi lama/sudah ditutup.',
+            ]);
+        }
+
+        if ($absensi->fotoKegiatan()->count() <= 1) {
+            return back()->withErrors([
+                'foto' => 'Minimal harus tersisa 1 foto dokumentasi pada sesi ini. Unggah foto pengganti terlebih dahulu sebelum menghapus foto ini.',
+            ]);
+        }
+
+        Storage::disk('local')->delete($foto->file_path);
+        Storage::disk('public')->delete($foto->file_path);
+        $foto->delete();
+
+        $absensi->syncTahapanFromPhotos();
+
+        if ($absensi->isSr() && $absensi->penerima_bantuan_id) {
+            $penerima = PenerimaBantuan::query()->find($absensi->penerima_bantuan_id);
+            $penerima?->syncStatusFromHistory();
+        }
+
+        return back()->with('success', 'Foto berhasil dihapus dan daftar tahapan sesi telah diperbarui.');
     }
 
     /**

@@ -218,8 +218,9 @@
                 </div>
             </div>
 
-            {{-- Input hidden lokasi gabungan --}}
+            {{-- Input hidden lokasi gabungan & patokan manual terpisah --}}
             <input type="hidden" name="lokasi_titik" id="lokasiTitikFinal" value="">
+            <input type="hidden" name="lokasi_manual" id="lokasiManualInput" value="">
 
             {{-- Informasi Kelengkapan Dokumen Tahapan (Read-Only Checklist, Tanpa Dropdown) --}}
             <div class="card" id="stageChecklistCard">
@@ -232,6 +233,9 @@
                 </div>
                 <div id="stageChecklistGrid" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(150px, 1fr)); gap:6px;"></div>
                 <div id="serahTerimaLockNote" style="display:none; margin-top:10px; font-size:12px; font-weight:600; padding:8px 10px; border-radius:8px;"></div>
+                <div id="allStagesDoneHint" class="alert alert-success" style="display:none; margin:10px 0 0; font-size:12px;">
+                    Seluruh tahapan dokumentasi sudah lengkap! Disarankan menekan tombol hijau <strong>Simpan &amp; Selesai Hari Ini</strong> di bawah.
+                </div>
             </div>
 
             {{-- Kartu Upload Foto & Auto-Watermark --}}
@@ -241,14 +245,23 @@
                     <span id="photoCountBadge" class="badge badge-neutral">0 foto</span>
                 </div>
 
-                {{-- Status GPS untuk Watermark --}}
-                <div class="card-tonal" style="margin-bottom:12px; display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
-                    <div style="font-size:13px;" id="gpsStatusText">
-                        Mencari lokasi GPS perangkat untuk watermark foto...
+                {{-- Status GPS untuk Watermark + Sakelar GPS Luar Desa --}}
+                <div class="card-tonal" style="margin-bottom:12px;">
+                    <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+                        <div style="font-size:13px;" id="gpsStatusText">
+                            Mencari lokasi GPS perangkat untuk watermark foto...
+                        </div>
+                        <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                            <button type="button" id="retryGpsBtn" class="btn btn-outlined btn-sm" style="min-height:36px; font-size:12px;">Perbarui GPS</button>
+                            <button type="button" id="rewatermarkAllBtn" class="btn btn-tonal btn-sm" style="min-height:36px; font-size:12px; display:none;">Perbarui Watermark</button>
+                        </div>
                     </div>
-                    <div style="display:flex; gap:6px; flex-wrap:wrap;">
-                        <button type="button" id="retryGpsBtn" class="btn btn-outlined btn-sm" style="min-height:36px; font-size:12px;">Perbarui GPS</button>
-                        <button type="button" id="rewatermarkAllBtn" class="btn btn-tonal btn-sm" style="min-height:36px; font-size:12px; display:none;">Perbarui Watermark</button>
+                    <label style="display:flex; align-items:center; gap:8px; margin-top:8px; padding-top:8px; border-top:1px solid var(--outline-variant); font-size:12px; cursor:pointer;">
+                        <input type="checkbox" id="useGpsWatermarkCb" checked style="width:18px; height:18px; accent-color:var(--primary);">
+                        <span>Sertakan alamat &amp; koordinat GPS perangkat di watermark (lepas jika unggah galeri dari luar desa)</span>
+                    </label>
+                    <div id="gpsOutsideWarning" class="alert alert-warning" style="display:none; margin:8px 0 0; font-size:12px; padding:8px 10px;">
+                        Lokasi GPS perangkat terdeteksi di luar <strong>Desa {{ $setting->desa_default }} / Kec. {{ $setting->kecamatan_default }}</strong>. Lepas centang GPS di atas bila sedang mengunggah foto dari lokasi lain agar alamat watermark tetap memakai lokasi proyek.
                     </div>
                 </div>
 
@@ -665,6 +678,11 @@
             `;
             gridEl.appendChild(itemEl);
         });
+
+        const doneHintEl = document.getElementById('allStagesDoneHint');
+        if (doneHintEl) {
+            doneHintEl.style.display = (merged.length >= options.length && processedPhotos.length > 0) ? 'block' : 'none';
+        }
     }
 
     async function enforceSerahTerimaLock() {
@@ -690,6 +708,12 @@
             if (resp.ok && data.ok && data.address) {
                 gpsAddress = data.address;
                 statusEl.innerHTML = `<strong>GPS &amp; Alamat Aktif:</strong> ${escapeHtml(gpsAddress)} <span class="muted">(${lat.toFixed(5)}, ${lng.toFixed(5)})</span>`;
+                const outWarn = document.getElementById('gpsOutsideWarning');
+                if (outWarn) {
+                    const lowerAddr = gpsAddress.toLowerCase();
+                    const inProjectArea = lowerAddr.includes((DESA_DEFAULT || '').toLowerCase()) || lowerAddr.includes((KEC_DEFAULT || '').toLowerCase());
+                    outWarn.style.display = inProjectArea ? 'none' : 'block';
+                }
                 updateWatermarkPreviewInfo();
                 return;
             }
@@ -749,15 +773,26 @@
         return out.join(', ');
     }
 
+    function useGpsForWatermark() {
+        const cb = document.getElementById('useGpsWatermarkCb');
+        return cb ? cb.checked : true;
+    }
+
+    document.getElementById('useGpsWatermarkCb')?.addEventListener('change', () => {
+        updateWatermarkPreviewInfo();
+        updateConfirmationBox();
+    });
+
     function updateWatermarkPreviewInfo() {
         const el = document.getElementById('watermarkPreviewInfo');
         if (!el) return;
         const jenis = getJenis();
         const lok = getCurrentLokasiText();
-        const fullLok = gpsAddress
+        const useGps = useGpsForWatermark() && Boolean(gpsAddress);
+        const fullLok = useGps
             ? dedupeAddress([lok, gpsAddress].filter(Boolean).join(', '))
             : dedupeAddress([lok, `Desa ${DESA_DEFAULT}`, `Kec. ${KEC_DEFAULT}`].filter(Boolean).join(', '));
-        if (jenis === 'pipa' && !lok && !gpsAddress) {
+        if (jenis === 'pipa' && !lok && !useGps) {
             el.innerHTML = `<strong>Tips Watermark Pipa:</strong> Isi kolom <em>Lokasi / Segmen Jalur Pipa</em> di atas atau aktifkan GPS sebelum memotret. Saat ini: <strong>${escapeHtml(fullLok)}</strong>.`;
         } else {
             el.innerHTML = `<strong>Alamat pada Watermark Foto:</strong> ${escapeHtml(fullLok)}`;
@@ -765,16 +800,17 @@
     }
 
     function buildPhotoMeta(stageName) {
+        const useGps = useGpsForWatermark();
         return {
             jenisPekerjaan: getJenis(),
             tahapPekerjaan: stageName || pickNextDefaultStage(),
             namaPenerima: selectedPenerima?.nama || '',
             lokasiTitik: getCurrentLokasiText(),
-            gpsAddress: gpsAddress || '',
+            gpsAddress: useGps ? (gpsAddress || '') : '',
             desaDefault: DESA_DEFAULT,
             kecamatanDefault: KEC_DEFAULT,
-            latitude: gpsCoords.lat,
-            longitude: gpsCoords.lng,
+            latitude: useGps ? gpsCoords.lat : null,
+            longitude: useGps ? gpsCoords.lng : null,
             tanggalKerja: document.getElementById('tanggalInput')?.value || '',
         };
     }
@@ -1073,7 +1109,9 @@
         submitBtn.disabled = true;
         if (submitContinueBtn) submitContinueBtn.disabled = true;
         const manualLok = getCurrentLokasiText();
-        document.getElementById('lokasiTitikFinal').value = gpsAddress
+        const useGps = useGpsForWatermark() && Boolean(gpsAddress);
+        document.getElementById('lokasiManualInput').value = dedupeAddress(manualLok);
+        document.getElementById('lokasiTitikFinal').value = useGps
             ? dedupeAddress([manualLok, gpsAddress].filter(Boolean).join(', '))
             : dedupeAddress(manualLok);
         showError('');

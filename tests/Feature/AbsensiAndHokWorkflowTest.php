@@ -884,4 +884,98 @@ class AbsensiAndHokWorkflowTest extends TestCase
             ->assertOk()
             ->assertSee($penerima->nama);
     }
+
+    public function test_resume_idempotency_petugas_only_update_active_photo_delete_and_gps_lokasi_guard(): void
+    {
+        Storage::fake('local');
+
+        $this->post('/petugas/login', ['pin' => '2026'])->assertRedirect('/');
+
+        $petugasList = Petugas::query()->aktif()->orderBy('id')->get();
+        $p1 = $petugasList[0];
+        $p2 = $petugasList[1];
+        $penerima = PenerimaBantuan::query()->firstOrFail();
+        $today = now()->toDateString();
+
+        // 1. Input SR hari ini dengan lokasi_manual = 'Blok K' sementara lokasi_titik GPS = 'Blok K, Rambutan, Banyuasin'
+        // -> master penerima_bantuan.lokasi_titik HARUS tetap 'Blok K' (tidak tercemar GPS luar desa!)
+        $create = $this->postJson('/petugas/absensi', [
+            'idempotency_key' => (string) Str::uuid(),
+            'tanggal' => $today,
+            'petugas_ids' => [$p1->id],
+            'jenis_pekerjaan' => 'sr',
+            'penerima_bantuan_id' => $penerima->id,
+            'lokasi_manual' => 'Blok K',
+            'lokasi_titik' => 'Blok K, Rambutan, Banyuasin',
+            'status_sesi' => AbsensiKegiatan::SESI_BERJALAN,
+            'photos' => [UploadedFile::fake()->image('sr_nol.jpg', 640, 480)],
+            'photo_stages' => ['Titik nol'],
+        ])->assertOk();
+
+        $kegiatan = AbsensiKegiatan::query()->findOrFail((int) $create->json('id'));
+        $this->assertSame('Blok K', $penerima->fresh()->lokasi_titik);
+
+        // 2. Resume koreksi pekerja susulan TANPA unggah foto baru -> harus berhasil (200 OK) & HOK ikut bertambah
+        $this->postJson("/petugas/absensi/{$kegiatan->id}/lanjutkan", [
+            'resume_token' => (string) Str::uuid(),
+            'petugas_ids' => [$p1->id, $p2->id],
+            'status_sesi' => AbsensiKegiatan::SESI_BERJALAN,
+        ])->assertOk();
+        $this->assertSame(2, $kegiatan->petugas()->count());
+
+        // 3. Resume dengan resume_token SAMA dikirim 2x (simulasi retry sinyal lemah) -> foto TIDAK boleh ganda!
+        $resumeToken = (string) Str::uuid();
+        $resumePayload = [
+            'resume_token' => $resumeToken,
+            'petugas_ids' => [$p1->id, $p2->id],
+            'status_sesi' => AbsensiKegiatan::SESI_BERJALAN,
+            'photos' => [UploadedFile::fake()->image('sr_klem.jpg', 640, 480)],
+            'photo_stages' => ['Pemasangan klem seadel'],
+        ];
+        $this->postJson("/petugas/absensi/{$kegiatan->id}/lanjutkan", $resumePayload)->assertOk();
+        $this->postJson("/petugas/absensi/{$kegiatan->id}/lanjutkan", $resumePayload)->assertOk();
+        $this->assertSame(2, $kegiatan->fotoKegiatan()->count());
+
+        // 4. Petugas menghapus 1 foto salah pada sesi berjalan hari ini -> berhasil & tahap tersinkron!
+        $fotoKlem = $kegiatan->fotoKegiatan()->where('tahap_pekerjaan', 'Pemasangan klem seadel')->firstOrFail();
+        $this->delete("/petugas/absensi/{$kegiatan->id}/foto/{$fotoKlem->id}")->assertRedirect()->assertSessionHasNoErrors();
+        $this->assertSame(1, $kegiatan->fotoKegiatan()->count());
+        $this->assertNotContains('Pemasangan klem seadel', $kegiatan->fresh()->allTahap());
+
+        // Menghapus foto TERAKHIR (sisa 1 foto) -> HARUS ditolak!
+        $fotoLast = $kegiatan->fotoKegiatan()->firstOrFail();
+        $this->delete("/petugas/absensi/{$kegiatan->id}/foto/{$fotoLast->id}")->assertSessionHasErrors('foto');
+        $this->assertSame(1, $kegiatan->fotoKegiatan()->count());
+
+        // 5. Sesi berjalan dari tanggal KEMARIN -> tidak boleh dihapus fotonya oleh petugas & tampilkan peringatan lintas hari
+        $yesterday = now()->subDay()->toDateString();
+        $oldResp = $this->postJson('/petugas/absensi', [
+            'idempotency_key' => (string) Str::uuid(),
+            'tanggal' => $yesterday,
+            'petugas_ids' => [$p1->id],
+            'jenis_pekerjaan' => 'pipa',
+            'lokasi_titik' => 'Segmen Kemarin',
+            'status_sesi' => AbsensiKegiatan::SESI_BERJALAN,
+            'photos' => [
+                UploadedFile::fake()->image('y1.jpg', 640, 480),
+                UploadedFile::fake()->image('y2.jpg', 640, 480),
+            ],
+            'photo_stages' => ['Foto sebelum di gali', 'Setelah galian dan pemasangan pipa'],
+        ])->assertOk();
+
+        $oldKeg = AbsensiKegiatan::query()->findOrFail((int) $oldResp->json('id'));
+        $oldFoto = $oldKeg->fotoKegiatan()->firstOrFail();
+        $this->delete("/petugas/absensi/{$oldKeg->id}/foto/{$oldFoto->id}")->assertSessionHasErrors('foto');
+
+        // Halaman Resume sesi kemarin menampilkan peringatan proteksi HOK hari ini
+        $this->get("/petugas/absensi/{$oldKeg->id}/lanjutkan")
+            ->assertOk()
+            ->assertSee('tidak menambah HOK untuk hari ini');
+
+        // Tab Pekerjaan menampilkan badge '2/3 Tahap Pipa' & tombol 'Mulai Sesi Hari Ini' untuk sesi kemarin
+        $this->get('/petugas/daftar?tab=pekerjaan')
+            ->assertOk()
+            ->assertSee('2/3 Tahap Pipa')
+            ->assertSee('Mulai Sesi Hari Ini');
+    }
 }

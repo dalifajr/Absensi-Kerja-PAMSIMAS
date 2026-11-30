@@ -66,6 +66,10 @@
                             <div style="display:flex; flex-wrap:wrap; gap:6px;">
                                 <span class="badge {{ $item->isSr() ? 'badge-primary' : 'badge-neutral' }}">{{ $item->jenisLabel() }}</span>
                                 <span class="badge {{ $item->isBerjalan() ? 'badge-progres' : 'badge-selesai' }}">{{ $item->sesiLabel() }}</span>
+                                @if($item->isPipa())
+                                    @php($pipaStageCount = count($item->allTahap()))
+                                    <span class="badge {{ $pipaStageCount >= 3 ? 'badge-selesai' : 'badge-primary' }}">{{ $pipaStageCount }}/3 Tahap Pipa</span>
+                                @endif
                                 @foreach($item->allTahap() as $th)
                                     <span class="badge badge-neutral">{{ $th }}</span>
                                 @endforeach
