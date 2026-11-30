@@ -214,7 +214,7 @@ class AbsensiController extends Controller
 
         $kegiatan = DB::transaction(function () use ($validated, $setting, $photoFiles, $photoStages, $tahapanUnik, $recordedBy) {
             $lokasiTitik = ! empty($validated['lokasi_titik'])
-                ? trim($validated['lokasi_titik'])
+                ? $this->dedupeLokasi((string) $validated['lokasi_titik'])
                 : ($setting->desa_default . ', ' . $setting->kecamatan_default);
 
             $detailText = trim((string) ($validated['detail_kegiatan'] ?? ''));
@@ -270,7 +270,7 @@ class AbsensiController extends Controller
                 $penerima = PenerimaBantuan::query()->find($kegiatan->penerima_bantuan_id);
                 if ($penerima) {
                     if (! empty($validated['lokasi_titik'])) {
-                        $penerima->update(['lokasi_titik' => trim($validated['lokasi_titik'])]);
+                        $penerima->update(['lokasi_titik' => $this->dedupeLokasi((string) $validated['lokasi_titik'])]);
                     }
                     $penerima->syncStatusFromHistory();
                 }
@@ -391,7 +391,7 @@ class AbsensiController extends Controller
 
             $updates = [];
             if ($request->filled('lokasi_titik')) {
-                $updates['lokasi_titik'] = trim((string) $validated['lokasi_titik']);
+                $updates['lokasi_titik'] = $this->dedupeLokasi((string) $validated['lokasi_titik']);
             }
             if (! $absensi->latitude && $request->filled('latitude')) {
                 $updates['latitude'] = $validated['latitude'];
@@ -435,7 +435,7 @@ class AbsensiController extends Controller
                 $penerima = PenerimaBantuan::query()->find($absensi->penerima_bantuan_id);
                 if ($penerima) {
                     if ($request->filled('lokasi_titik')) {
-                        $penerima->update(['lokasi_titik' => trim((string) $validated['lokasi_titik'])]);
+                        $penerima->update(['lokasi_titik' => $this->dedupeLokasi((string) $validated['lokasi_titik'])]);
                     }
                     $penerima->syncStatusFromHistory();
                 }
@@ -558,6 +558,25 @@ class AbsensiController extends Controller
         }
 
         $kegiatan->petugas()->sync($syncData);
+    }
+
+    private function dedupeLokasi(string $raw): string
+    {
+        $seen = [];
+        $out = [];
+        foreach (explode(',', $raw) as $seg) {
+            $clean = trim($seg);
+            if ($clean === '') {
+                continue;
+            }
+            $key = mb_strtolower($clean);
+            if (! isset($seen[$key])) {
+                $seen[$key] = true;
+                $out[] = $clean;
+            }
+        }
+
+        return implode(', ', $out);
     }
 
     private function respondSuccess(

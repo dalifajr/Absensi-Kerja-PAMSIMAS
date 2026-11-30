@@ -103,20 +103,31 @@
                 bodyLines.push(...wrapLines(ctx, `Penerima: ${meta.namaPenerima}`, maxTextWidth));
             }
 
+            const dedupeParts = (raw) => {
+                const seen = new Set();
+                const out = [];
+                String(raw || '').split(',').forEach((seg) => {
+                    const clean = seg.trim();
+                    if (!clean) return;
+                    const key = clean.toLowerCase();
+                    if (!seen.has(key)) {
+                        seen.add(key);
+                        out.push(clean);
+                    }
+                });
+                return out.join(', ');
+            };
+
             let lokasiText = '';
             if (meta.gpsAddress) {
                 const manual = (meta.lokasiTitik || '').trim();
-                if (manual && !meta.gpsAddress.toLowerCase().includes(manual.toLowerCase())) {
-                    lokasiText = `${manual}, ${meta.gpsAddress}`;
-                } else {
-                    lokasiText = meta.gpsAddress;
-                }
+                lokasiText = dedupeParts([manual, meta.gpsAddress].filter(Boolean).join(', '));
             } else {
                 const lokasiParts = [];
                 if (meta.lokasiTitik) lokasiParts.push(meta.lokasiTitik);
                 if (meta.desaDefault) lokasiParts.push(`Desa ${meta.desaDefault}`);
                 if (meta.kecamatanDefault) lokasiParts.push(`Kec. ${meta.kecamatanDefault}`);
-                lokasiText = lokasiParts.join(', ') || 'Desa Tanjung Makmur, Sinar Peninjauan';
+                lokasiText = dedupeParts(lokasiParts.join(', ')) || 'Desa Tanjung Makmur, Sinar Peninjauan';
             }
             bodyLines.push(...wrapLines(ctx, `Alamat: ${lokasiText}`, maxTextWidth));
 

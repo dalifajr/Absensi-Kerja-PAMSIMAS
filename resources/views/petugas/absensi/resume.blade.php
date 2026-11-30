@@ -4,7 +4,7 @@
 @section('title', 'Lanjutkan Pekerjaan - HAMP 2026')
 
 @section('content')
-<div class="stack" style="padding-bottom: 92px;">
+<div class="stack" style="padding-bottom: 108px;">
     <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px; flex-wrap:wrap;">
         <div>
             <h1 class="page-title" style="margin:0;">Lanjutkan Pekerjaan</h1>
@@ -164,11 +164,11 @@
     </form>
 </div>
 
-{{-- Sticky Bottom Action Bar (2 Pilihan Jelas) --}}
+{{-- Sticky Bottom Action Bar (2 Pilihan Jelas, Grid Anti-Overflow) --}}
 <div class="sticky-action-bar">
-    <div class="sticky-action-bar-inner">
-        <button type="button" id="saveContinueBtn" class="btn btn-tonal" style="flex:1; font-size:13px;">Simpan &amp; Lanjutkan Nanti</button>
-        <button type="button" id="saveFinishBtn" class="btn btn-success" style="flex:1; font-size:13px;">Simpan &amp; Selesai Hari Ini</button>
+    <div class="sticky-action-bar-inner is-two-actions">
+        <button type="button" id="saveContinueBtn" class="btn btn-tonal">Simpan &amp; Lanjut Nanti</button>
+        <button type="button" id="saveFinishBtn" class="btn btn-success">Simpan &amp; Selesai Hari Ini</button>
     </div>
 </div>
 
@@ -189,7 +189,7 @@
 @endsection
 
 @push('scripts')
-<script src="{{ asset('js/photo-watermark.js') }}"></script>
+<script src="{{ asset('js/photo-watermark.js') }}?v={{ filemtime(public_path('js/photo-watermark.js')) }}"></script>
 <script>
 (function () {
     const JENIS = @json($absensi->jenis_pekerjaan);

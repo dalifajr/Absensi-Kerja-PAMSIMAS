@@ -708,13 +708,13 @@ class AbsensiAndHokWorkflowTest extends TestCase
             'photo_stages' => ['Foto sebelum di gali'],
         ])->assertUnprocessable()->assertJsonValidationErrors('petugas_ids.0');
 
-        // 2. Pagi hari: mulai sesi Jalur Pipa tahap 1 dengan status 'berjalan' (hanya 1 petugas dulu)
+        // 2. Pagi hari: mulai sesi Jalur Pipa tahap 1 dengan status 'berjalan' (hanya 1 petugas dulu) + uji deduplikasi lokasi berulang
         $createResp = $this->postJson('/petugas/absensi', [
             'idempotency_key' => (string) Str::uuid(),
             'tanggal' => $today,
             'petugas_ids' => [$firstPetugas->id],
             'jenis_pekerjaan' => 'pipa',
-            'lokasi_titik' => 'Segmen Dusun III',
+            'lokasi_titik' => 'Segmen Dusun III, Sinar Peninjauan, Sinar Peninjauan, OKU',
             'status_sesi' => AbsensiKegiatan::SESI_BERJALAN,
             'photos' => [UploadedFile::fake()->image('p_step1.jpg', 640, 480)],
             'photo_stages' => ['Foto sebelum di gali'],
@@ -722,6 +722,7 @@ class AbsensiAndHokWorkflowTest extends TestCase
 
         $kegiatanId = (int) $createResp->json('id');
         $kegiatan = AbsensiKegiatan::query()->findOrFail($kegiatanId);
+        $this->assertSame('Segmen Dusun III, Sinar Peninjauan, OKU', $kegiatan->lokasi_titik);
         $this->assertTrue($kegiatan->isBerjalan());
         $this->assertNull($kegiatan->selesai_at);
         $this->assertSame('Portal Petugas (PIN)', $kegiatan->recorded_by);

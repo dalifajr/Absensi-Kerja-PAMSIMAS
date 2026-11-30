@@ -4,7 +4,7 @@
 @section('title', 'Input Absensi & Dokumentasi - HAMP 2026')
 
 @section('content')
-<div class="stack" style="padding-bottom: 84px;">
+<div class="stack" style="padding-bottom: 108px;">
     <div>
         <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
             <h1 class="page-title" style="margin:0;">Input Absensi Kerja</h1>
@@ -306,11 +306,11 @@
 
 {{-- Sticky Bottom Action Bar (Thumb-Zone) --}}
 <div class="sticky-action-bar">
-    <div class="sticky-action-bar-inner">
-        <button type="button" id="prevStepBtn" class="btn btn-outlined" style="display:none; min-width:86px; font-size:13px;">Kembali</button>
+    <div id="stickyActionInner" class="sticky-action-bar-inner">
+        <button type="button" id="prevStepBtn" class="btn btn-outlined" aria-label="Kembali" style="display:none; min-width:92px;">Kembali</button>
         <button type="button" id="nextStepBtn" class="btn btn-primary" style="flex:1;">Lanjut</button>
-        <button type="button" id="submitContinueBtn" class="btn btn-tonal" style="display:none; flex:1; font-size:13px;">Simpan &amp; Lanjutkan Nanti</button>
-        <button type="button" id="submitWizardBtn" class="btn btn-success" style="display:none; flex:1; font-size:13px;">Simpan &amp; Selesai Hari Ini</button>
+        <button type="button" id="submitContinueBtn" class="btn btn-tonal" style="display:none;">Simpan &amp; Lanjut Nanti</button>
+        <button type="button" id="submitWizardBtn" class="btn btn-success" style="display:none;">Simpan &amp; Selesai Hari Ini</button>
     </div>
 </div>
 
@@ -331,7 +331,7 @@
 @endsection
 
 @push('scripts')
-<script src="{{ asset('js/photo-watermark.js') }}"></script>
+<script src="{{ asset('js/photo-watermark.js') }}?v={{ filemtime(public_path('js/photo-watermark.js')) }}"></script>
 <script>
 (function () {
     const PENERIMA_DATA = @json($penerimaPayload);
@@ -734,14 +734,29 @@
         return (document.getElementById('pipaLokasiInput').value || '').trim();
     }
 
+    function dedupeAddress(raw) {
+        const seen = new Set();
+        const out = [];
+        String(raw || '').split(',').forEach((part) => {
+            const trimmed = part.trim();
+            if (!trimmed) return;
+            const key = trimmed.toLowerCase();
+            if (!seen.has(key)) {
+                seen.add(key);
+                out.push(trimmed);
+            }
+        });
+        return out.join(', ');
+    }
+
     function updateWatermarkPreviewInfo() {
         const el = document.getElementById('watermarkPreviewInfo');
         if (!el) return;
         const jenis = getJenis();
         const lok = getCurrentLokasiText();
         const fullLok = gpsAddress
-            ? (lok && !gpsAddress.toLowerCase().includes(lok.toLowerCase()) ? `${lok}, ${gpsAddress}` : gpsAddress)
-            : [lok, `Desa ${DESA_DEFAULT}`, `Kec. ${KEC_DEFAULT}`].filter(Boolean).join(', ');
+            ? dedupeAddress([lok, gpsAddress].filter(Boolean).join(', '))
+            : dedupeAddress([lok, `Desa ${DESA_DEFAULT}`, `Kec. ${KEC_DEFAULT}`].filter(Boolean).join(', '));
         if (jenis === 'pipa' && !lok && !gpsAddress) {
             el.innerHTML = `<strong>Tips Watermark Pipa:</strong> Isi kolom <em>Lokasi / Segmen Jalur Pipa</em> di atas atau aktifkan GPS sebelum memotret. Saat ini: <strong>${escapeHtml(fullLok)}</strong>.`;
         } else {
@@ -985,7 +1000,12 @@
         };
         document.getElementById('stepSubtitle').textContent = subtitles[step];
 
+        const actionInner = document.getElementById('stickyActionInner');
+        if (actionInner) {
+            actionInner.classList.toggle('is-three-actions', step === 3);
+        }
         prevBtn.style.display = step > 1 ? 'inline-flex' : 'none';
+        prevBtn.innerHTML = step === 3 ? '&larr;' : 'Kembali';
         nextBtn.style.display = step < 3 ? 'inline-flex' : 'none';
         if (submitContinueBtn) submitContinueBtn.style.display = step === 3 ? 'inline-flex' : 'none';
         submitBtn.style.display = step === 3 ? 'inline-flex' : 'none';
@@ -1054,8 +1074,8 @@
         if (submitContinueBtn) submitContinueBtn.disabled = true;
         const manualLok = getCurrentLokasiText();
         document.getElementById('lokasiTitikFinal').value = gpsAddress
-            ? (manualLok && !gpsAddress.toLowerCase().includes(manualLok.toLowerCase()) ? `${manualLok}, ${gpsAddress}` : gpsAddress)
-            : manualLok;
+            ? dedupeAddress([manualLok, gpsAddress].filter(Boolean).join(', '))
+            : dedupeAddress(manualLok);
         showError('');
 
         const overlay = document.getElementById('uploadOverlay');
