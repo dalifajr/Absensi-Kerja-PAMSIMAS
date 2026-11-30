@@ -12,6 +12,9 @@ class AbsensiKegiatan extends Model
     public const JENIS_SR = 'sr';
     public const JENIS_PIPA = 'pipa';
 
+    public const SESI_BERJALAN = 'berjalan';
+    public const SESI_SELESAI = 'selesai_hari_ini';
+
     /** @var array<int, string> */
     public const TAHAP_PIPA = [
         'Foto sebelum di gali',
@@ -44,6 +47,9 @@ class AbsensiKegiatan extends Model
         'panjang_pipa_meter',
         'detail_kegiatan',
         'status_sr_hasil',
+        'status_sesi',
+        'selesai_at',
+        'recorded_by',
     ];
 
     /**
@@ -62,6 +68,7 @@ class AbsensiKegiatan extends Model
             'latitude' => 'decimal:7',
             'longitude' => 'decimal:7',
             'panjang_pipa_meter' => 'decimal:2',
+            'selesai_at' => 'datetime',
         ];
     }
 
@@ -94,6 +101,31 @@ class AbsensiKegiatan extends Model
         return array_values(array_filter($valid, fn ($s) => in_array($s, $unique, true)));
     }
 
+    /**
+     * Sinkronkan kolom tahap_pekerjaan, tahapan_pekerjaan, dan status_sr_hasil dari seluruh foto yang tersisa.
+     * Dipakai saat Resume (tambah foto), Edit Log Admin, maupun Hapus Foto.
+     */
+    public function syncTahapanFromPhotos(): void
+    {
+        $valid = self::tahapOptions($this->jenis_pekerjaan);
+        $photoStages = $this->fotoKegiatan()
+            ->pluck('tahap_pekerjaan')
+            ->filter(fn ($v) => is_string($v) && in_array($v, $valid, true))
+            ->unique()
+            ->values()
+            ->all();
+
+        $ordered = array_values(array_filter($valid, fn (string $s) => in_array($s, $photoStages, true)));
+
+        $this->update([
+            'tahap_pekerjaan' => $ordered[0] ?? null,
+            'tahapan_pekerjaan' => $ordered,
+            'status_sr_hasil' => $this->isSr()
+                ? (in_array('Serah Terima', $ordered, true) ? PenerimaBantuan::STATUS_SELESAI : PenerimaBantuan::STATUS_PROGRES)
+                : null,
+        ]);
+    }
+
     public function penerimaBantuan(): BelongsTo
     {
         return $this->belongsTo(PenerimaBantuan::class, 'penerima_bantuan_id');
@@ -124,6 +156,26 @@ class AbsensiKegiatan extends Model
     public function isPipa(): bool
     {
         return $this->jenis_pekerjaan === self::JENIS_PIPA;
+    }
+
+    public function isBerjalan(): bool
+    {
+        return ($this->status_sesi ?? self::SESI_SELESAI) === self::SESI_BERJALAN;
+    }
+
+    public function isSelesaiHariIni(): bool
+    {
+        return ! $this->isBerjalan();
+    }
+
+    public function isToday(): bool
+    {
+        return $this->tanggal && $this->tanggal->toDateString() === now()->toDateString();
+    }
+
+    public function sesiLabel(): string
+    {
+        return $this->isBerjalan() ? 'Sedang Berjalan' : 'Selesai Hari Ini';
     }
 
     public function jenisLabel(): string

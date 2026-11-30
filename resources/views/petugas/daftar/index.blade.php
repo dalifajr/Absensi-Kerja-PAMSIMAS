@@ -50,12 +50,39 @@
             </div>
         @else
             <div class="chip-row">
-                <a href="{{ route('petugas.daftar', ['tab' => 'pekerjaan', 'q' => $search]) }}" class="chip {{ $jenis === '' ? 'is-active' : '' }}">Semua</a>
-                <a href="{{ route('petugas.daftar', ['tab' => 'pekerjaan', 'q' => $search, 'jenis' => 'sr']) }}" class="chip {{ $jenis === 'sr' ? 'is-active' : '' }}">Pemasangan SR</a>
-                <a href="{{ route('petugas.daftar', ['tab' => 'pekerjaan', 'q' => $search, 'jenis' => 'pipa']) }}" class="chip {{ $jenis === 'pipa' ? 'is-active' : '' }}">Jalur Pipa</a>
+                <a href="{{ route('petugas.daftar', ['tab' => 'pekerjaan', 'q' => $search]) }}" class="chip {{ $jenis === '' && $periode === '' ? 'is-active' : '' }}">Semua</a>
+                <a href="{{ route('petugas.daftar', ['tab' => 'pekerjaan', 'q' => $search, 'periode' => 'hari_ini', 'jenis' => $jenis]) }}" class="chip {{ $periode === 'hari_ini' ? 'is-active' : '' }}">Hari Ini ({{ $todaySummary['total_sesi'] }})</a>
+                <a href="{{ route('petugas.daftar', ['tab' => 'pekerjaan', 'q' => $search, 'jenis' => 'sr', 'periode' => $periode]) }}" class="chip {{ $jenis === 'sr' ? 'is-active' : '' }}">Pemasangan SR</a>
+                <a href="{{ route('petugas.daftar', ['tab' => 'pekerjaan', 'q' => $search, 'jenis' => 'pipa', 'periode' => $periode]) }}" class="chip {{ $jenis === 'pipa' ? 'is-active' : '' }}">Jalur Pipa</a>
             </div>
         @endif
     </section>
+
+    @if($tab === 'pekerjaan')
+        {{-- Ringkasan Kerja Hari Ini (Self-Check Petugas) --}}
+        <section class="card-tonal" style="border:1px solid #bfd3f2;">
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:6px;">
+                <strong style="font-size:14px; color:var(--primary);">Ringkasan Kerja Hari Ini ({{ now()->translatedFormat('d M Y') }})</strong>
+                @if($todaySummary['berjalan'] > 0)
+                    <span class="badge badge-progres">{{ $todaySummary['berjalan'] }} sedang berjalan</span>
+                @elseif($todaySummary['total_sesi'] > 0)
+                    <span class="badge badge-selesai">Semua selesai hari ini</span>
+                @endif
+            </div>
+            <div style="font-size:13px; display:flex; flex-wrap:wrap; gap:10px;">
+                <span>Sesi: <strong>{{ $todaySummary['total_sesi'] }}</strong> (SR: {{ $todaySummary['sr_count'] }})</span>
+                <span>Pipa: <strong>{{ number_format($todaySummary['pipa_meter'], 1, ',', '.') }} m</strong></span>
+                <span>Foto: <strong>{{ $todaySummary['foto_count'] }}</strong></span>
+            </div>
+            @if(! empty($todaySummary['petugas_names']))
+                <div class="muted" style="font-size:12px; margin-top:4px;">
+                    Tercatat hadir hari ini ({{ count($todaySummary['petugas_names']) }}): <strong>{{ implode(', ', $todaySummary['petugas_names']) }}</strong>
+                </div>
+            @else
+                <div class="muted" style="font-size:12px; margin-top:4px;">Belum ada laporan pekerjaan masuk hari ini.</div>
+            @endif
+        </section>
+    @endif
 
     {{-- KONTEN TAB 1: LIST PENERIMA MANFAAT --}}
     @if($tab === 'penerima')
@@ -114,15 +141,16 @@
         @else
             <div class="stack">
                 @foreach($pekerjaanList as $k)
-                    <article class="card">
+                    <article class="card" style="{{ $k->isBerjalan() ? 'border-color:var(--primary);' : '' }}">
                         <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px; flex-wrap:wrap;">
                             <div style="display:flex; flex-wrap:wrap; gap:6px;">
                                 <span class="badge {{ $k->isSr() ? 'badge-primary' : 'badge-neutral' }}">{{ $k->jenisLabel() }}</span>
+                                <span class="badge {{ $k->isBerjalan() ? 'badge-progres' : 'badge-selesai' }}">{{ $k->sesiLabel() }}</span>
                                 @foreach($k->allTahap() as $th)
                                     <span class="badge badge-neutral">{{ $th }}</span>
                                 @endforeach
                                 @if($k->status_sr_hasil)
-                                    <span class="badge badge-{{ $k->status_sr_hasil }}">{{ ucfirst($k->status_sr_hasil) }}</span>
+                                    <span class="badge badge-{{ $k->status_sr_hasil }}">SR: {{ ucfirst($k->status_sr_hasil) }}</span>
                                 @endif
                             </div>
                             <span class="muted" style="font-size:12px; font-weight:600;">{{ $k->tanggal->translatedFormat('d M Y') }}</span>
@@ -163,6 +191,27 @@
                             </div>
                         @else
                             <div class="muted" style="font-size:12px;">Tidak ada foto dilampirkan.</div>
+                        @endif
+
+                        {{-- Tombol Aksi Resume / Tandai Selesai Hari Ini --}}
+                        @if($k->isBerjalan())
+                            <div style="margin-top:12px; padding-top:10px; border-top:1px solid var(--surface-container-high); display:flex; gap:8px; flex-wrap:wrap;">
+                                <a href="{{ route('petugas.absensi.resume', $k) }}" class="btn btn-primary btn-sm" style="flex:1;">+ Lanjutkan Foto</a>
+                                <form method="POST" action="{{ route('petugas.absensi.selesai', $k) }}" onsubmit="return confirm('Tandai pekerjaan ini Selesai untuk Hari Ini?')" style="margin:0; flex:1;">
+                                    @csrf
+                                    <button type="submit" class="btn btn-success btn-sm btn-full">Selesai Hari Ini</button>
+                                </form>
+                            </div>
+                        @elseif($k->isToday())
+                            <div style="margin-top:10px; padding-top:8px; border-top:1px solid var(--surface-container-high); display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+                                <span class="muted" style="font-size:12px;">
+                                    Ditutup hari ini{{ $k->selesai_at ? ' pukul ' . $k->selesai_at->format('H:i') . ' WIB' : '' }}
+                                </span>
+                                <form method="POST" action="{{ route('petugas.absensi.reopen', $k) }}" style="margin:0;">
+                                    @csrf
+                                    <button type="submit" class="btn btn-outlined btn-sm" style="min-height:36px; font-size:12px;">Buka Kembali / Tambah Foto</button>
+                                </form>
+                            </div>
                         @endif
                     </article>
                 @endforeach

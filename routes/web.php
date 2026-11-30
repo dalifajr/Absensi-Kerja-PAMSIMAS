@@ -46,6 +46,10 @@ Route::prefix('petugas')->name('petugas.')->group(function () {
     Route::middleware('petugas.pin')->group(function () {
         Route::get('/absensi/buat', [AbsensiController::class, 'create'])->name('absensi.create');
         Route::post('/absensi', [AbsensiController::class, 'store'])->name('absensi.store');
+        Route::get('/absensi/{absensi}/lanjutkan', [AbsensiController::class, 'resume'])->name('absensi.resume');
+        Route::post('/absensi/{absensi}/lanjutkan', [AbsensiController::class, 'appendProgress'])->name('absensi.append');
+        Route::post('/absensi/{absensi}/selesai', [AbsensiController::class, 'markDoneToday'])->name('absensi.selesai');
+        Route::post('/absensi/{absensi}/buka-kembali', [AbsensiController::class, 'reopenToday'])->name('absensi.reopen');
         Route::get('/geocode/reverse', [GeocodeController::class, 'reverse'])->name('geocode.reverse');
 
         // Menu Gabungan: Daftar Pekerjaan & List Penerima Bantuan
@@ -100,8 +104,10 @@ Route::prefix('admin')->name('admin.')->group(function () {
         // Ekspor Seluruh Pekerjaan & Foto Terkelompok per Penerima (ZIP)
         Route::get('/ekspor-pekerjaan', [ExportPekerjaanController::class, 'downloadZip'])->name('ekspor-pekerjaan');
 
-        // Moderasi Log Absensi & Foto
+        // Moderasi & Edit Log Absensi & Foto
         Route::get('/absensi', [AbsensiModerationController::class, 'index'])->name('absensi.index');
+        Route::get('/absensi/{absensi}/edit', [AbsensiModerationController::class, 'edit'])->name('absensi.edit');
+        Route::put('/absensi/{absensi}', [AbsensiModerationController::class, 'update'])->name('absensi.update');
         Route::delete('/absensi/{absensi}', [AbsensiModerationController::class, 'destroy'])->name('absensi.destroy');
         Route::delete('/foto/{foto}', [AbsensiModerationController::class, 'destroyFoto'])->name('foto.destroy');
     });

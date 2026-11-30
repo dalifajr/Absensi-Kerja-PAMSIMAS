@@ -4,10 +4,24 @@
 
 @section('content')
 <div class="stack">
-    <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+    <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
         <a href="{{ route('petugas.daftar', ['tab' => 'penerima']) }}" class="btn btn-outlined btn-sm">&larr; Kembali</a>
-        <a href="{{ route('petugas.absensi.create', ['penerima_id' => $penerima->id]) }}" class="btn btn-primary btn-sm">Input Kerja SR Ini</a>
+        @if($activeTodaySession)
+            <a href="{{ route('petugas.absensi.resume', $activeTodaySession) }}" class="btn btn-primary btn-sm">+ Lanjutkan Pekerjaan Hari Ini</a>
+        @else
+            <a href="{{ route('petugas.absensi.create', ['penerima_id' => $penerima->id]) }}" class="btn btn-primary btn-sm">Input Kerja SR Ini</a>
+        @endif
     </div>
+
+    @if($activeTodaySession)
+        <div class="alert alert-info" style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+            <span>Ada sesi pekerjaan <strong>Sedang Berjalan</strong> hari ini untuk {{ $penerima->nama }}. Lanjutkan langsung tanpa absen ulang!</span>
+            <form method="POST" action="{{ route('petugas.absensi.selesai', $activeTodaySession) }}" style="margin:0;">
+                @csrf
+                <button type="submit" class="btn btn-success btn-sm">Selesai Hari Ini</button>
+            </form>
+        </div>
+    @endif
 
     @php($prog = $penerima->srProgress())
     <section class="card">
@@ -89,6 +103,15 @@
                                     @endif
                                 </div>
                             @endforeach
+                        </div>
+                    @endif
+                    @if($k->isBerjalan())
+                        <div style="margin-top:10px; padding-top:8px; border-top:1px solid var(--surface-container-high); display:flex; gap:8px; flex-wrap:wrap;">
+                            <a href="{{ route('petugas.absensi.resume', $k) }}" class="btn btn-primary btn-sm" style="flex:1;">+ Lanjutkan Foto</a>
+                            <form method="POST" action="{{ route('petugas.absensi.selesai', $k) }}" style="margin:0; flex:1;">
+                                @csrf
+                                <button type="submit" class="btn btn-success btn-sm btn-full">Selesai Hari Ini</button>
+                            </form>
                         </div>
                     @endif
                 </article>

@@ -23,18 +23,71 @@
     {{-- Error Banner Async --}}
     <div id="wizardErrorBanner" class="alert alert-error" style="display:none;" role="alert"></div>
 
+    {{-- Kartu Cepat: Pekerjaan Sedang Berjalan Hari Ini (Resume Tanpa Absen Ulang) --}}
+    @if($activeTodaySessions->isNotEmpty())
+        <section class="card" style="border-color:var(--primary); background:var(--surface-container-lowest);">
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px; flex-wrap:wrap;">
+                <h2 class="section-title" style="margin:0; color:var(--primary);">Lanjutkan Pekerjaan Berjalan Hari Ini ({{ $activeTodaySessions->count() }})</h2>
+                <span class="badge badge-progres">Tanpa Absen Ulang</span>
+            </div>
+            <div class="stack" style="gap:8px;">
+                @foreach($activeTodaySessions as $sess)
+                    <div class="card-tonal" style="padding:10px 12px;">
+                        <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px; flex-wrap:wrap;">
+                            <div>
+                                <span class="badge {{ $sess->isSr() ? 'badge-primary' : 'badge-neutral' }}">{{ $sess->jenisLabel() }}</span>
+                                <strong style="margin-left:4px; font-size:14px;">
+                                    {{ $sess->penerimaBantuan?->nama ?? ($sess->lokasi_titik ?: 'Jalur Pipa') }}
+                                </strong>
+                                <div class="muted" style="font-size:12px; margin-top:2px;">
+                                    Tahap: {{ implode(', ', $sess->allTahap()) ?: '-' }} &middot; {{ $sess->fotoKegiatan->count() }} foto &middot; {{ $sess->petugas->count() }} petugas
+                                </div>
+                            </div>
+                        </div>
+                        <div style="display:flex; gap:8px; margin-top:8px; flex-wrap:wrap;">
+                            <a href="{{ route('petugas.absensi.resume', $sess) }}" class="btn btn-primary btn-sm" style="flex:1;">+ Lanjutkan Foto</a>
+                            <form method="POST" action="{{ route('petugas.absensi.selesai', $sess) }}" onsubmit="return confirm('Tandai pekerjaan ini Selesai untuk Hari Ini?')" style="margin:0; flex:1;">
+                                @csrf
+                                <button type="submit" class="btn btn-success btn-sm btn-full">Selesai Hari Ini</button>
+                            </form>
+                        </div>
+                    </div>
+                @endforeach
+            </div>
+            <div class="muted" style="font-size:12px; margin-top:8px;">Atau isi formulir di bawah ini untuk memulai <strong>pekerjaan baru</strong> lainnya hari ini.</div>
+        </section>
+    @endif
+
+    @if($staleRunningSessions->isNotEmpty())
+        <div class="alert alert-warning" style="font-size:13px;">
+            <div style="font-weight:700; margin-bottom:6px;">Ada {{ $staleRunningSessions->count() }} sesi pekerjaan hari sebelumnya yang belum ditutup:</div>
+            <div class="stack" style="gap:6px;">
+                @foreach($staleRunningSessions as $stale)
+                    <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+                        <span>{{ $stale->tanggal->translatedFormat('d M Y') }} &mdash; <strong>{{ $stale->penerimaBantuan?->nama ?? ($stale->lokasi_titik ?: $stale->jenisLabel()) }}</strong></span>
+                        <form method="POST" action="{{ route('petugas.absensi.selesai', $stale) }}" style="margin:0;">
+                            @csrf
+                            <button type="submit" class="btn btn-tonal btn-sm" style="min-height:34px; font-size:12px;">Tandai Selesai</button>
+                        </form>
+                    </div>
+                @endforeach
+            </div>
+        </div>
+    @endif
+
     <form id="absensiWizardForm" method="POST" action="{{ route('petugas.absensi.store') }}" enctype="multipart/form-data">
         @csrf
         <input type="hidden" name="idempotency_key" id="idempotencyKey" value="{{ $idempotencyKey }}">
         <input type="hidden" name="latitude" id="latInput" value="">
         <input type="hidden" name="longitude" id="lngInput" value="">
+        <input type="hidden" name="status_sesi" id="statusSesiInput" value="selesai_hari_ini">
 
         {{-- ==================== LANGKAH 1: TIM & JENIS PEKERJAAN ==================== --}}
         <section id="step1Section" class="stack">
             <div class="card">
                 <div class="form-group" style="margin-bottom:0;">
                     <label class="form-label" for="tanggalInput">Tanggal Pekerjaan</label>
-                    <input id="tanggalInput" type="date" name="tanggal" class="form-control" value="{{ old('tanggal', now()->toDateString()) }}" required>
+                    <input id="tanggalInput" type="date" name="tanggal" max="{{ now()->toDateString() }}" class="form-control" value="{{ old('tanggal', now()->toDateString()) }}" required>
                 </div>
             </div>
 
@@ -43,7 +96,11 @@
                     <div>
                         <h2 class="section-title" style="margin:0;">Petugas yang Hadir</h2>
                         <div class="muted" style="font-size:13px;" id="hadirCounterText">
-                            Semua petugas tercentang otomatis. Lepas centang jika ada yang tidak masuk.
+                            @if($smartDefaultFromToday)
+                                Disamakan dengan laporan terakhir hari ini. Ubah jika ada perubahan kehadiran.
+                            @else
+                                Semua petugas tercentang otomatis. Lepas centang jika ada yang tidak masuk.
+                            @endif
                         </div>
                     </div>
                     <div style="display:flex; gap:6px;">
@@ -52,13 +109,20 @@
                     </div>
                 </div>
 
+                @if($smartDefaultFromToday)
+                    <div class="alert alert-info" style="font-size:12px; padding:8px 10px; margin-bottom:10px;">
+                        <strong>Pengaman HOK Aktif:</strong> Daftar hadir otomatis mengikuti absensi terakhir hari ini agar pekerja yang tidak masuk tidak tanpa sengaja ikut tercentang.
+                    </div>
+                @endif
+
                 @if($petugasList->isEmpty())
                     <div class="empty-state">Belum ada petugas aktif. Hubungi Admin untuk menambahkan petugas.</div>
                 @else
                     <div class="grid-2" id="petugasListGrid">
                         @foreach($petugasList as $p)
-                            <label class="check-card is-selected petugas-card" data-name="{{ $p->nama }}">
-                                <input type="checkbox" name="petugas_ids[]" value="{{ $p->id }}" class="petugas-checkbox" checked>
+                            @php($isDefaultChecked = in_array($p->id, $defaultPetugasIds, true))
+                            <label class="check-card {{ $isDefaultChecked ? 'is-selected' : '' }} petugas-card" data-name="{{ $p->nama }}">
+                                <input type="checkbox" name="petugas_ids[]" value="{{ $p->id }}" class="petugas-checkbox" {{ $isDefaultChecked ? 'checked' : '' }}>
                                 <div style="min-width:0;">
                                     <div style="font-weight:700; font-size:15px;">{{ $p->nama }}</div>
                                     <div class="muted" style="font-size:12px;">{{ $p->jabatan ?: 'Petugas Lapangan' }}</div>
@@ -139,11 +203,17 @@
                 <div class="grid-2">
                     <div class="form-group">
                         <label class="form-label" for="pipaLokasiInput">Lokasi / Segmen Jalur Pipa (untuk Watermark)</label>
-                        <input id="pipaLokasiInput" type="text" class="form-control" placeholder="Contoh: Jalur Utama Dusun I - RT 02">
+                        <input id="pipaLokasiInput" type="text" list="recentPipaSegments" class="form-control" placeholder="Contoh: Jalur Utama Dusun I - RT 02">
+                        <datalist id="recentPipaSegments">
+                            @foreach($recentPipaSegments as $seg)
+                                <option value="{{ $seg }}"></option>
+                            @endforeach
+                        </datalist>
                     </div>
                     <div class="form-group">
                         <label class="form-label" for="panjangPipaInput">Panjang Pipa Terpasang (Meter, Opsional)</label>
                         <input id="panjangPipaInput" type="number" name="panjang_pipa_meter" inputmode="decimal" step="any" min="0" class="form-control" placeholder="Contoh: 120">
+                        <div class="form-help">Tip anti-hitung ganda: Bila akan dilanjutkan 1 jam lagi, klik <strong>Simpan &amp; Lanjutkan Nanti</strong> lalu isi/perbarui panjang meter pada sesi yang sama.</div>
                     </div>
                 </div>
             </div>
@@ -176,7 +246,10 @@
                     <div style="font-size:13px;" id="gpsStatusText">
                         Mencari lokasi GPS perangkat untuk watermark foto...
                     </div>
-                    <button type="button" id="retryGpsBtn" class="btn btn-outlined btn-sm" style="min-height:38px; font-size:12px;">Perbarui GPS</button>
+                    <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                        <button type="button" id="retryGpsBtn" class="btn btn-outlined btn-sm" style="min-height:36px; font-size:12px;">Perbarui GPS</button>
+                        <button type="button" id="rewatermarkAllBtn" class="btn btn-tonal btn-sm" style="min-height:36px; font-size:12px; display:none;">Perbarui Watermark</button>
+                    </div>
                 </div>
 
                 {{-- Peringatan Soft Validation (< 5 foto untuk SR) --}}
@@ -234,9 +307,10 @@
 {{-- Sticky Bottom Action Bar (Thumb-Zone) --}}
 <div class="sticky-action-bar">
     <div class="sticky-action-bar-inner">
-        <button type="button" id="prevStepBtn" class="btn btn-outlined" style="display:none; min-width:110px;">Kembali</button>
+        <button type="button" id="prevStepBtn" class="btn btn-outlined" style="display:none; min-width:86px; font-size:13px;">Kembali</button>
         <button type="button" id="nextStepBtn" class="btn btn-primary" style="flex:1;">Lanjut</button>
-        <button type="button" id="submitWizardBtn" class="btn btn-success" style="display:none; flex:1;">Simpan Absensi</button>
+        <button type="button" id="submitContinueBtn" class="btn btn-tonal" style="display:none; flex:1; font-size:13px;">Simpan &amp; Lanjutkan Nanti</button>
+        <button type="button" id="submitWizardBtn" class="btn btn-success" style="display:none; flex:1; font-size:13px;">Simpan &amp; Selesai Hari Ini</button>
     </div>
 </div>
 
@@ -267,7 +341,8 @@
     const DESA_DEFAULT = @json($setting->desa_default);
     const KEC_DEFAULT = @json($setting->kecamatan_default);
     const PRESELECTED_ID = @json($preselectedPenerimaId);
-    const DRAFT_KEY = 'hamp_absensi_draft_v2';
+    const SMART_DEFAULT_TODAY = @json($smartDefaultFromToday);
+    const DRAFT_KEY = 'hamp_absensi_draft_v3';
 
     let currentStep = 1;
     let statusFilter = 'all';
@@ -277,13 +352,16 @@
     let gpsAddress = '';
     let isProcessingPhotos = false;
     let isSubmitting = false;
+    let lastRequestedSesi = 'selesai_hari_ini';
 
     const step1 = document.getElementById('step1Section');
     const step2 = document.getElementById('step2Section');
     const step3 = document.getElementById('step3Section');
     const prevBtn = document.getElementById('prevStepBtn');
     const nextBtn = document.getElementById('nextStepBtn');
+    const submitContinueBtn = document.getElementById('submitContinueBtn');
     const submitBtn = document.getElementById('submitWizardBtn');
+    const rewmAllBtn = document.getElementById('rewatermarkAllBtn');
     const errBanner = document.getElementById('wizardErrorBanner');
 
     function showError(msg) {
@@ -436,6 +514,7 @@
                 <div style="min-width:0; flex:1;">
                     <div style="font-weight:700; font-size:15px;">${item.no_urut ? '#' + item.no_urut + ' ' : ''}${escapeHtml(item.nama)}</div>
                     <div class="muted" style="font-size:12px;">${escapeHtml(item.lokasi_titik || ('Desa ' + item.desa))} &middot; Progres <strong>${item.progress_percent}%</strong> (${item.progress_count}/${item.progress_total})</div>
+                    ${item.has_today_session ? '<div style="margin-top:4px;"><span class="badge badge-progres" style="font-size:11px;">Sudah ada laporan hari ini</span></div>' : ''}
                 </div>
                 <span class="badge badge-${item.status}" style="flex-shrink:0;">${escapeHtml(item.status_label)}</span>
             `;
@@ -681,8 +760,40 @@
             kecamatanDefault: KEC_DEFAULT,
             latitude: gpsCoords.lat,
             longitude: gpsCoords.lng,
+            tanggalKerja: document.getElementById('tanggalInput')?.value || '',
         };
     }
+
+    function setSubmitBusy(busy) {
+        isProcessingPhotos = busy;
+        submitBtn.disabled = busy;
+        if (submitContinueBtn) submitContinueBtn.disabled = busy;
+    }
+
+    async function rewatermarkAllPhotos() {
+        if (processedPhotos.length === 0 || isProcessingPhotos) return;
+        setSubmitBusy(true);
+        const queueEl = document.getElementById('photoQueueStatus');
+        queueEl.style.display = 'block';
+        try {
+            for (let i = 0; i < processedPhotos.length; i++) {
+                const item = processedPhotos[i];
+                queueEl.textContent = `Memperbarui watermark GPS/lokasi foto ${i + 1} dari ${processedPhotos.length}...`;
+                const reprocessed = await window.HampPhotoEngine.processSinglePhoto(item.sourceFile, buildPhotoMeta(item.stage));
+                URL.revokeObjectURL(item.previewUrl);
+                item.file = reprocessed.file;
+                item.previewUrl = reprocessed.previewUrl;
+                item.sizeKb = reprocessed.sizeKb;
+            }
+            renderPhotoPreviews();
+        } catch (err) {
+            showError(err?.message || 'Gagal memperbarui watermark foto.');
+        } finally {
+            queueEl.style.display = 'none';
+            setSubmitBusy(false);
+        }
+    }
+    rewmAllBtn?.addEventListener('click', rewatermarkAllPhotos);
 
     async function handleFileSelection(files) {
         if (!files || files.length === 0) return;
@@ -769,8 +880,11 @@
         const goodBox = document.getElementById('srPhotoGood');
         const jenis = getJenis();
 
-        badge.textContent = `${processedPhotos.length} foto`;
+        const totalKb = processedPhotos.reduce((acc, p) => acc + p.sizeKb, 0);
+        const sizeLabel = totalKb >= 1024 ? `${(totalKb / 1024).toFixed(1)} MB` : `${totalKb} KB`;
+        badge.textContent = processedPhotos.length > 0 ? `${processedPhotos.length} foto (±${sizeLabel})` : '0 foto';
         badge.className = 'badge ' + (processedPhotos.length > 0 ? 'badge-primary' : 'badge-neutral');
+        if (rewmAllBtn) rewmAllBtn.style.display = processedPhotos.length > 0 ? 'inline-flex' : 'none';
 
         if (jenis === 'sr') {
             if (processedPhotos.length < 5) {
@@ -873,6 +987,7 @@
 
         prevBtn.style.display = step > 1 ? 'inline-flex' : 'none';
         nextBtn.style.display = step < 3 ? 'inline-flex' : 'none';
+        if (submitContinueBtn) submitContinueBtn.style.display = step === 3 ? 'inline-flex' : 'none';
         submitBtn.style.display = step === 3 ? 'inline-flex' : 'none';
 
         if (step === 2) {
@@ -921,7 +1036,7 @@
     });
 
     // Submit Asinkron dengan Progress Overlay + Retry saat Sinyal Putus
-    async function submitAbsensi() {
+    async function submitAbsensi(targetSesi = 'selesai_hari_ini') {
         if (isSubmitting) return;
         if (isProcessingPhotos) {
             showError('Tunggu hingga proses kompresi & watermark foto selesai.');
@@ -932,8 +1047,11 @@
             return;
         }
 
+        lastRequestedSesi = targetSesi;
+        document.getElementById('statusSesiInput').value = targetSesi;
         isSubmitting = true;
         submitBtn.disabled = true;
+        if (submitContinueBtn) submitContinueBtn.disabled = true;
         const manualLok = getCurrentLokasiText();
         document.getElementById('lokasiTitikFinal').value = gpsAddress
             ? (manualLok && !gpsAddress.toLowerCase().includes(manualLok.toLowerCase()) ? `${manualLok}, ${gpsAddress}` : gpsAddress)
@@ -948,7 +1066,7 @@
 
         overlay.style.display = 'flex';
         errActions.style.display = 'none';
-        titleEl.textContent = 'Mengirim Absensi & Foto...';
+        titleEl.textContent = targetSesi === 'berjalan' ? 'Menyimpan Sesi Berjalan...' : 'Mengirim Absensi & Foto...';
         descEl.textContent = `Mengunggah data beserta ${processedPhotos.length} foto terkompresi...`;
         barEl.style.width = '35%';
 
@@ -983,11 +1101,12 @@
             }
 
             barEl.style.width = '100%';
-            sessionStorage.removeItem(DRAFT_KEY);
+            localStorage.removeItem(DRAFT_KEY);
             window.location.href = data.redirect_url || @json(route('petugas.daftar'));
         } catch (err) {
             isSubmitting = false;
             submitBtn.disabled = false;
+            if (submitContinueBtn) submitContinueBtn.disabled = false;
             titleEl.textContent = 'Pengiriman Terganggu';
             descEl.textContent = (err?.message || 'Koneksi terputus.') + ' Data dan foto Anda tetap aman di layar ini.';
             barEl.style.width = '100%';
@@ -995,17 +1114,19 @@
         }
     }
 
-    submitBtn.addEventListener('click', submitAbsensi);
-    document.getElementById('retryUploadBtn')?.addEventListener('click', submitAbsensi);
+    submitContinueBtn?.addEventListener('click', () => submitAbsensi('berjalan'));
+    submitBtn.addEventListener('click', () => submitAbsensi('selesai_hari_ini'));
+    document.getElementById('retryUploadBtn')?.addEventListener('click', () => submitAbsensi(lastRequestedSesi));
     document.getElementById('closeUploadOverlayBtn')?.addEventListener('click', () => {
         document.getElementById('uploadOverlay').style.display = 'none';
     });
 
-    // Auto-Save Draft ke sessionStorage agar tidak hilang saat HP pindah aplikasi
+    // Auto-Save Draft ke localStorage (expire 12 jam) agar tahan reload tab saat HP RAM kecil membuka kamera
     function saveDraft() {
         try {
             const { checked } = getSelectedPetugas();
-            sessionStorage.setItem(DRAFT_KEY, JSON.stringify({
+            localStorage.setItem(DRAFT_KEY, JSON.stringify({
+                savedAt: Date.now(),
                 tanggal: document.getElementById('tanggalInput').value,
                 petugasIds: checked.map((c) => c.id),
                 jenis: getJenis(),
@@ -1025,16 +1146,17 @@
         });
     });
 
-    // Restore preselected penerima atau draft sebelumnya (lengkap: tanggal, petugas, jenis, penerima, lokasi)
+    // Restore preselected penerima atau draft sebelumnya (auto-expire 12 jam)
     if (PRESELECTED_ID) {
         const match = PENERIMA_DATA.find((p) => p.id === PRESELECTED_ID);
         if (match) selectPenerima(match);
     } else {
         try {
-            const saved = JSON.parse(sessionStorage.getItem(DRAFT_KEY) || 'null');
-            if (saved) {
+            const saved = JSON.parse(localStorage.getItem(DRAFT_KEY) || 'null');
+            const isFresh = saved && saved.savedAt && (Date.now() - saved.savedAt) < (12 * 60 * 60 * 1000);
+            if (isFresh) {
                 if (saved.tanggal) document.getElementById('tanggalInput').value = saved.tanggal;
-                if (Array.isArray(saved.petugasIds) && saved.petugasIds.length > 0) {
+                if (!SMART_DEFAULT_TODAY && Array.isArray(saved.petugasIds) && saved.petugasIds.length > 0) {
                     const idSet = new Set(saved.petugasIds.map(String));
                     document.querySelectorAll('.petugas-checkbox').forEach((cb) => {
                         cb.checked = idSet.has(String(cb.value));
@@ -1057,6 +1179,8 @@
                     if (m) selectPenerima(m, true);
                 }
                 if (saved.srLokasi) document.getElementById('srLokasiInput').value = saved.srLokasi;
+            } else if (saved) {
+                localStorage.removeItem(DRAFT_KEY);
             }
         } catch (_) {}
     }

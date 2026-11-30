@@ -19,6 +19,8 @@ class PekerjaanPenerimaController extends Controller
         $search = trim((string) $request->query('q', ''));
         $status = (string) $request->query('status', '');
         $jenis = (string) $request->query('jenis', '');
+        $periode = (string) $request->query('periode', '');
+        $today = now()->toDateString();
 
         $penerimaQuery = PenerimaBantuan::query()
             ->with([
@@ -41,11 +43,16 @@ class PekerjaanPenerimaController extends Controller
 
         $pekerjaanQuery = AbsensiKegiatan::query()
             ->with(['penerimaBantuan:id,nama,status', 'petugas:id,nama', 'fotoKegiatan'])
+            ->orderByRaw("CASE WHEN status_sesi = 'berjalan' THEN 0 ELSE 1 END")
             ->orderByDesc('tanggal')
             ->orderByDesc('id');
 
         if (in_array($jenis, [AbsensiKegiatan::JENIS_SR, AbsensiKegiatan::JENIS_PIPA], true)) {
             $pekerjaanQuery->where('jenis_pekerjaan', $jenis);
+        }
+
+        if ($periode === 'hari_ini') {
+            $pekerjaanQuery->whereDate('tanggal', $today);
         }
 
         if ($search !== '') {
@@ -59,6 +66,30 @@ class PekerjaanPenerimaController extends Controller
         $pekerjaanList = $pekerjaanQuery
             ->paginate(15, ['*'], 'pekerjaan_page')
             ->withQueryString();
+
+        // Ringkasan Kerja Hari Ini (self-check petugas sebelum pulang)
+        $todayLogs = AbsensiKegiatan::query()
+            ->with(['petugas:id,nama'])
+            ->withCount('fotoKegiatan')
+            ->whereDate('tanggal', $today)
+            ->get();
+
+        $todayPetugasNames = $todayLogs
+            ->flatMap(fn (AbsensiKegiatan $k) => $k->petugas->pluck('nama'))
+            ->unique()
+            ->sort()
+            ->values()
+            ->all();
+
+        $todaySummary = [
+            'total_sesi' => $todayLogs->count(),
+            'berjalan' => $todayLogs->filter(fn (AbsensiKegiatan $k) => $k->isBerjalan())->count(),
+            'selesai' => $todayLogs->filter(fn (AbsensiKegiatan $k) => $k->isSelesaiHariIni())->count(),
+            'sr_count' => $todayLogs->where('jenis_pekerjaan', AbsensiKegiatan::JENIS_SR)->count(),
+            'pipa_meter' => round((float) $todayLogs->where('jenis_pekerjaan', AbsensiKegiatan::JENIS_PIPA)->sum('panjang_pipa_meter'), 1),
+            'foto_count' => (int) $todayLogs->sum('foto_kegiatan_count'),
+            'petugas_names' => $todayPetugasNames,
+        ];
 
         $counts = [
             'semua' => PenerimaBantuan::query()->count(),
@@ -74,8 +105,10 @@ class PekerjaanPenerimaController extends Controller
             'search' => $search,
             'status' => $status,
             'jenis' => $jenis,
+            'periode' => $periode,
             'penerimaList' => $penerimaList,
             'pekerjaanList' => $pekerjaanList,
+            'todaySummary' => $todaySummary,
             'counts' => $counts,
         ]);
     }
@@ -87,9 +120,14 @@ class PekerjaanPenerimaController extends Controller
             'absensiKegiatan.fotoKegiatan',
         ]);
 
+        $today = now()->toDateString();
+        $activeTodaySession = $penerima->absensiKegiatan
+            ->first(fn (AbsensiKegiatan $k) => $k->tanggal->toDateString() === $today && $k->isBerjalan());
+
         return view('petugas.daftar.show-penerima', [
             'setting' => ProjectSetting::current(),
             'penerima' => $penerima,
+            'activeTodaySession' => $activeTodaySession,
         ]);
     }
 }

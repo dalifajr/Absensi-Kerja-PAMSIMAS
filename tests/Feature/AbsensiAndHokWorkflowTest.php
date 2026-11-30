@@ -672,4 +672,215 @@ class AbsensiAndHokWorkflowTest extends TestCase
         $adminPdf->assertOk();
         $this->assertStringStartsWith('%PDF-', (string) $adminPdf->getContent());
     }
+
+    public function test_petugas_can_resume_pipe_and_sr_sessions_mark_done_today_and_reject_future_date(): void
+    {
+        Storage::fake('local');
+
+        $this->post('/petugas/login', ['pin' => '2026'])->assertRedirect('/');
+
+        $allPetugas = Petugas::query()->aktif()->orderBy('id')->get();
+        $firstPetugas = $allPetugas[0];
+        $secondPetugas = $allPetugas[1];
+        $today = now()->toDateString();
+
+        // 1. Tolak tanggal masa depan & tolak petugas nonaktif
+        $inactive = Petugas::query()->create([
+            'nama' => 'Petugas Nonaktif Uji',
+            'is_active' => false,
+        ]);
+
+        $this->postJson('/petugas/absensi', [
+            'idempotency_key' => (string) Str::uuid(),
+            'tanggal' => now()->addDays(2)->toDateString(),
+            'petugas_ids' => [$firstPetugas->id],
+            'jenis_pekerjaan' => 'pipa',
+            'photos' => [UploadedFile::fake()->image('fut.jpg', 640, 480)],
+            'photo_stages' => ['Foto sebelum di gali'],
+        ])->assertUnprocessable()->assertJsonValidationErrors('tanggal');
+
+        $this->postJson('/petugas/absensi', [
+            'idempotency_key' => (string) Str::uuid(),
+            'tanggal' => $today,
+            'petugas_ids' => [$inactive->id],
+            'jenis_pekerjaan' => 'pipa',
+            'photos' => [UploadedFile::fake()->image('inact.jpg', 640, 480)],
+            'photo_stages' => ['Foto sebelum di gali'],
+        ])->assertUnprocessable()->assertJsonValidationErrors('petugas_ids.0');
+
+        // 2. Pagi hari: mulai sesi Jalur Pipa tahap 1 dengan status 'berjalan' (hanya 1 petugas dulu)
+        $createResp = $this->postJson('/petugas/absensi', [
+            'idempotency_key' => (string) Str::uuid(),
+            'tanggal' => $today,
+            'petugas_ids' => [$firstPetugas->id],
+            'jenis_pekerjaan' => 'pipa',
+            'lokasi_titik' => 'Segmen Dusun III',
+            'status_sesi' => AbsensiKegiatan::SESI_BERJALAN,
+            'photos' => [UploadedFile::fake()->image('p_step1.jpg', 640, 480)],
+            'photo_stages' => ['Foto sebelum di gali'],
+        ])->assertOk();
+
+        $kegiatanId = (int) $createResp->json('id');
+        $kegiatan = AbsensiKegiatan::query()->findOrFail($kegiatanId);
+        $this->assertTrue($kegiatan->isBerjalan());
+        $this->assertNull($kegiatan->selesai_at);
+        $this->assertSame('Portal Petugas (PIN)', $kegiatan->recorded_by);
+
+        // Halaman Input Absen menampilkan kartu Resume Sesi Berjalan & Pengaman HOK (Smart Default)
+        $this->get('/petugas/absensi/buat')
+            ->assertOk()
+            ->assertSee('Lanjutkan Pekerjaan Berjalan Hari Ini')
+            ->assertSee('Segmen Dusun III')
+            ->assertSee('Pengaman HOK Aktif');
+
+        // Halaman Resume dapat dibuka
+        $this->get("/petugas/absensi/{$kegiatanId}/lanjutkan")
+            ->assertOk()
+            ->assertSee('Segmen Dusun III');
+
+        // 3. 1 jam kemudian: Resume tambah foto tahap 2 + isi meter 80m + petugas ke-2 menyusul
+        $this->postJson("/petugas/absensi/{$kegiatanId}/lanjutkan", [
+            'petugas_ids' => [$firstPetugas->id, $secondPetugas->id],
+            'panjang_pipa_meter' => 80,
+            'catatan_tambahan' => 'Galian selesai dan pipa terpasang 80m.',
+            'status_sesi' => AbsensiKegiatan::SESI_BERJALAN,
+            'photos' => [UploadedFile::fake()->image('p_step2.jpg', 640, 480)],
+            'photo_stages' => ['Setelah galian dan pemasangan pipa'],
+        ])->assertOk()->assertJsonPath('status_sesi', 'berjalan');
+
+        // 4. Siang hari: Resume tambah foto tahap 3 + koreksi meter jadi 85m + Selesai Hari Ini
+        $this->postJson("/petugas/absensi/{$kegiatanId}/lanjutkan", [
+            'petugas_ids' => [$firstPetugas->id, $secondPetugas->id],
+            'panjang_pipa_meter' => 85,
+            'catatan_tambahan' => 'Penimbunan selesai rapi.',
+            'status_sesi' => AbsensiKegiatan::SESI_SELESAI,
+            'photos' => [UploadedFile::fake()->image('p_step3.jpg', 640, 480)],
+            'photo_stages' => ['Penimbunan pipa'],
+        ])->assertOk()->assertJsonPath('status_sesi', 'selesai_hari_ini');
+
+        // Verifikasi: TETAP 1 baris AbsensiKegiatan, 3 foto terkumpul, meter = 85m (BUKAN 165m!), 2 petugas tercatat HOK!
+        $this->assertSame(1, AbsensiKegiatan::query()->count());
+        $kegiatan->refresh();
+        $this->assertTrue($kegiatan->isSelesaiHariIni());
+        $this->assertNotNull($kegiatan->selesai_at);
+        $this->assertSame(3, $kegiatan->fotoKegiatan()->count());
+        $this->assertCount(3, $kegiatan->allTahap());
+        $this->assertEquals(85.0, (float) $kegiatan->panjang_pipa_meter);
+        $this->assertSame(2, $kegiatan->petugas()->count());
+
+        // Buka kembali sesi hari ini & tutup kembali 1-klik
+        $this->post("/petugas/absensi/{$kegiatanId}/buka-kembali")->assertRedirect("/petugas/absensi/{$kegiatanId}/lanjutkan");
+        $this->assertTrue($kegiatan->fresh()->isBerjalan());
+
+        $this->post("/petugas/absensi/{$kegiatanId}/selesai")->assertRedirect();
+        $this->assertTrue($kegiatan->fresh()->isSelesaiHariIni());
+
+        // 5. SR parsial (baru tahap 1) ditandai Selesai Hari Ini -> sesi tutup, TETAPI status penerima tetap 'progres' (bukan 100% selesai!)
+        $penerima = PenerimaBantuan::query()->firstOrFail();
+        $srResp = $this->postJson('/petugas/absensi', [
+            'idempotency_key' => (string) Str::uuid(),
+            'tanggal' => $today,
+            'petugas_ids' => [$firstPetugas->id],
+            'jenis_pekerjaan' => 'sr',
+            'penerima_bantuan_id' => $penerima->id,
+            'status_sesi' => AbsensiKegiatan::SESI_BERJALAN,
+            'photos' => [UploadedFile::fake()->image('sr_nol.jpg', 640, 480)],
+            'photo_stages' => ['Titik nol'],
+        ])->assertOk();
+
+        $srId = (int) $srResp->json('id');
+        $this->get("/petugas/penerima/{$penerima->id}")->assertOk()->assertSee('Lanjutkan Pekerjaan Hari Ini');
+
+        $this->post("/petugas/absensi/{$srId}/selesai")->assertRedirect();
+        $this->assertTrue(AbsensiKegiatan::query()->findOrFail($srId)->isSelesaiHariIni());
+        $this->assertSame('progres', $penerima->fresh()->status);
+        $this->assertSame(17, $penerima->fresh()->srProgress()['percent']);
+
+        // Tab Pekerjaan menampilkan Ringkasan Kerja Hari Ini
+        $this->get('/petugas/daftar?tab=pekerjaan&periode=hari_ini')
+            ->assertOk()
+            ->assertSee('Ringkasan Kerja Hari Ini')
+            ->assertSee('Segmen Dusun III');
+    }
+
+    public function test_admin_delete_photo_resyncs_sr_stage_and_edit_log_updates_hok_without_deleting_photos(): void
+    {
+        Storage::fake('local');
+
+        $admin = User::query()->firstOrFail();
+        $this->actingAs($admin);
+
+        $petugasList = Petugas::query()->aktif()->orderBy('id')->get();
+        $p1 = $petugasList[0];
+        $p2 = $petugasList[1];
+        $penerima = PenerimaBantuan::query()->firstOrFail();
+
+        // 1. Buat SR lengkap 6 tahap (status otomatis 'selesai' 100%)
+        $resp = $this->postJson('/petugas/absensi', [
+            'idempotency_key' => (string) Str::uuid(),
+            'tanggal' => '2026-11-26',
+            'petugas_ids' => [$p1->id],
+            'jenis_pekerjaan' => 'sr',
+            'penerima_bantuan_id' => $penerima->id,
+            'photos' => [
+                UploadedFile::fake()->image('s1.jpg', 640, 480),
+                UploadedFile::fake()->image('s2.jpg', 640, 480),
+                UploadedFile::fake()->image('s3.jpg', 640, 480),
+                UploadedFile::fake()->image('s4.jpg', 640, 480),
+                UploadedFile::fake()->image('s5.jpg', 640, 480),
+                UploadedFile::fake()->image('s6.jpg', 640, 480),
+            ],
+            'photo_stages' => AbsensiKegiatan::TAHAP_SR,
+        ])->assertOk();
+
+        $kegiatan = AbsensiKegiatan::query()->findOrFail((int) $resp->json('id'));
+        $this->assertSame('selesai', $penerima->fresh()->status);
+        $this->assertSame(100, $penerima->fresh()->srProgress()['percent']);
+
+        // 2. Admin menghapus foto tahap 'Serah Terima' -> tahap Serah Terima HARUS tercabut & status kembali 'progres' (83%)!
+        $fotoSerahTerima = FotoKegiatan::query()
+            ->where('absensi_kegiatan_id', $kegiatan->id)
+            ->where('tahap_pekerjaan', 'Serah Terima')
+            ->firstOrFail();
+
+        $this->delete("/admin/foto/{$fotoSerahTerima->id}")->assertRedirect();
+
+        $kegiatan->refresh();
+        $penerima->refresh();
+        $this->assertNotContains('Serah Terima', $kegiatan->allTahap());
+        $this->assertSame('progres', $penerima->status);
+        $this->assertNull($penerima->tanggal_selesai);
+        $this->assertSame(83, $penerima->srProgress()['percent']);
+
+        // 3. Admin membuka halaman Edit Log dan menambahkan petugas ke-2 + mengubah catatan & status sesi tanpa hapus foto
+        $this->get("/admin/absensi/{$kegiatan->id}/edit")->assertOk()->assertSee($penerima->nama);
+
+        $photoStagePayload = $kegiatan->fotoKegiatan()->get()->mapWithKeys(
+            fn (FotoKegiatan $f) => [$f->id => $f->tahap_pekerjaan]
+        )->all();
+
+        $this->put("/admin/absensi/{$kegiatan->id}", [
+            'tanggal' => '2026-11-26',
+            'petugas_ids' => [$p1->id, $p2->id],
+            'penerima_bantuan_id' => $penerima->id,
+            'lokasi_titik' => 'Dusun IV RT 01',
+            'detail_kegiatan' => 'Koreksi oleh Admin: tambahan petugas ke-2 hadir.',
+            'status_sesi' => AbsensiKegiatan::SESI_BERJALAN,
+            'photo_stages' => $photoStagePayload,
+        ])->assertRedirect('/admin/absensi')->assertSessionHasNoErrors();
+
+        $kegiatan->refresh();
+        $this->assertSame(2, $kegiatan->petugas()->count());
+        $this->assertSame(5, $kegiatan->fotoKegiatan()->count());
+        $this->assertTrue($kegiatan->isBerjalan());
+
+        // Pastikan HOK petugas ke-2 langsung ikut terhitung di Rekap HOK!
+        $rekap = app(ProjectMetricsService::class)->getHokRecap('2026-11-26', '2026-11-26');
+        $this->assertSame(1, $rekap['rows']->firstWhere('petugas.id', $p2->id)['jumlah_hok']);
+
+        // 4. Filter pencarian & status sesi pada Moderasi Absensi Admin
+        $this->get('/admin/absensi?q=' . urlencode('Dusun IV') . '&status_sesi=berjalan')
+            ->assertOk()
+            ->assertSee($penerima->nama);
+    }
 }

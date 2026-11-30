@@ -1,8 +1,23 @@
 (function (global) {
     'use strict';
 
-    const MAX_DIMENSION = 1600;
-    const JPEG_QUALITY = 0.82;
+    const MAX_DIMENSION = 1440;
+    const JPEG_QUALITY = 0.78;
+
+    function formatWibDateOnly(ymd) {
+        if (!ymd || typeof ymd !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(ymd)) return '';
+        const bulan = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+        const [y, m, d] = ymd.split('-');
+        const idx = Math.max(0, Math.min(11, parseInt(m, 10) - 1));
+        return `${d} ${bulan[idx]} ${y}`;
+    }
+
+    function toLocalYmd(date) {
+        const y = date.getFullYear();
+        const m = String(date.getMonth() + 1).padStart(2, '0');
+        const d = String(date.getDate()).padStart(2, '0');
+        return `${y}-${m}-${d}`;
+    }
 
     function formatWibDateTime(date) {
         const bulan = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
@@ -105,7 +120,13 @@
             }
             bodyLines.push(...wrapLines(ctx, `Alamat: ${lokasiText}`, maxTextWidth));
 
-            const timeStr = formatWibDateTime(new Date());
+            const nowDate = new Date();
+            const inputTimeStr = formatWibDateTime(nowDate);
+            const tglKerja = (meta.tanggalKerja || '').trim();
+            const isBackdated = tglKerja && /^\d{4}-\d{2}-\d{2}$/.test(tglKerja) && tglKerja !== toLocalYmd(nowDate);
+            const timeStr = isBackdated
+                ? `Tgl Kerja: ${formatWibDateOnly(tglKerja)} (Input: ${inputTimeStr})`
+                : inputTimeStr;
             const gpsStr = (meta.latitude && meta.longitude)
                 ? `GPS: ${Number(meta.latitude).toFixed(5)}, ${Number(meta.longitude).toFixed(5)} | ${timeStr}`
                 : `Waktu: ${timeStr}`;
