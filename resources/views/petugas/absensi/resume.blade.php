@@ -224,7 +224,9 @@
         <div class="progress-track" style="margin-bottom:14px;">
             <div id="uploadProgressBar" class="progress-fill" style="width:20%;"></div>
         </div>
-        <div id="uploadErrorActions" style="display:none; gap:8px; justify-content:center;">
+        <div id="uploadErrorActions" style="display:none; gap:8px; justify-content:center; flex-wrap:wrap;">
+            <a id="reloginUploadBtn" href="{{ route('petugas.login') }}" class="btn btn-primary btn-sm" style="display:none;">Masuk PIN Ulang</a>
+            <button type="button" id="reloadUploadBtn" class="btn btn-primary btn-sm" style="display:none;" onclick="window.location.reload()">Muat Ulang Halaman</button>
             <button type="button" id="retryUploadBtn" class="btn btn-primary btn-sm">Coba Kirim Ulang</button>
             <button type="button" id="closeUploadOverlayBtn" class="btn btn-outlined btn-sm">Kembali</button>
         </div>
@@ -391,6 +393,7 @@
                     previewUrl: proc.previewUrl,
                     sizeKb: proc.sizeKb,
                     stage: st,
+                    hasGps: Boolean(useGpsForWatermark() && gpsCoords.lat && gpsCoords.lng),
                 });
             }
             renderPreviews();
@@ -448,6 +451,7 @@
                 item.file = proc.file;
                 item.previewUrl = proc.previewUrl;
                 item.sizeKb = proc.sizeKb;
+                item.hasGps = Boolean(useGpsForWatermark() && gpsCoords.lat && gpsCoords.lng);
             }
             renderPreviews();
         } finally {
@@ -464,6 +468,13 @@
         badge.textContent = processedPhotos.length > 0 ? `${processedPhotos.length} foto baru ( ±${sizeLabel} )` : '0 foto baru';
         badge.className = 'badge ' + (processedPhotos.length > 0 ? 'badge-primary' : 'badge-neutral');
         rewmBtn.style.display = processedPhotos.length > 0 ? 'inline-flex' : 'none';
+        const missingGpsCount = (useGpsForWatermark() && gpsCoords.lat && gpsCoords.lng)
+            ? processedPhotos.filter((p) => !p.hasGps).length
+            : 0;
+        rewmBtn.textContent = missingGpsCount > 0
+            ? `Perbarui Watermark (${missingGpsCount} belum GPS)`
+            : 'Perbarui Watermark';
+        rewmBtn.className = 'btn btn-sm ' + (missingGpsCount > 0 ? 'btn-primary' : 'btn-tonal');
 
         grid.innerHTML = '';
         processedPhotos.forEach((p, idx) => {
@@ -511,6 +522,7 @@
                     const inProjectArea = lowerAddr.includes((DESA_DEFAULT || '').toLowerCase()) || lowerAddr.includes((KEC_DEFAULT || '').toLowerCase());
                     outWarn.style.display = inProjectArea ? 'none' : 'block';
                 }
+                renderPreviews();
                 return;
             }
         } catch (_) {}
@@ -580,9 +592,23 @@
                 body: formData,
             });
             barEl.style.width = '85%';
-            const data = await resp.json().catch(() => ({}));
-            if (!resp.ok) {
-                const firstErr = data.errors ? Object.values(data.errors)[0][0] : (data.message || 'Gagal menyimpan.');
+            const data = await resp.json().catch(() => null);
+            if (resp.status === 401 || (data && data.code === 'SESSION_EXPIRED')) {
+                const err = new Error(data?.message || 'Sesi PIN Anda telah berakhir atau PIN diubah Admin. Silakan masuk PIN kembali.');
+                err.kind = 'auth';
+                err.loginUrl = data?.login_url || @json(route('petugas.login'));
+                throw err;
+            }
+            if (resp.status === 419) {
+                const err = new Error('Halaman terlalu lama terbuka (token keamanan kedaluwarsa). Muat ulang halaman lalu kirim kembali.');
+                err.kind = 'csrf';
+                throw err;
+            }
+            if (resp.status === 413) {
+                throw new Error('Total ukuran foto terlalu besar untuk sekali kirim. Kurangi jumlah foto lalu lanjutkan bertahap.');
+            }
+            if (!resp.ok || !data || data.ok !== true) {
+                const firstErr = data?.errors ? Object.values(data.errors)[0][0] : (data?.message || 'Gagal menyimpan.');
                 throw new Error(firstErr);
             }
             barEl.style.width = '100%';
@@ -591,9 +617,18 @@
             isSubmitting = false;
             saveContinueBtn.disabled = false;
             saveFinishBtn.disabled = false;
-            titleEl.textContent = 'Pengiriman Terganggu';
+            titleEl.textContent = err?.kind === 'auth' ? 'Sesi PIN Berakhir' : 'Pengiriman Terganggu';
             descEl.textContent = err?.message || 'Koneksi terputus.';
             barEl.style.width = '100%';
+            const reloginBtn = document.getElementById('reloginUploadBtn');
+            const reloadBtn = document.getElementById('reloadUploadBtn');
+            const retryBtn = document.getElementById('retryUploadBtn');
+            if (reloginBtn) {
+                reloginBtn.style.display = err?.kind === 'auth' ? 'inline-flex' : 'none';
+                if (err?.loginUrl) reloginBtn.href = err.loginUrl;
+            }
+            if (reloadBtn) reloadBtn.style.display = err?.kind === 'csrf' ? 'inline-flex' : 'none';
+            if (retryBtn) retryBtn.style.display = (err?.kind === 'auth' || err?.kind === 'csrf') ? 'none' : 'inline-flex';
             errActions.style.display = 'flex';
         }
     }

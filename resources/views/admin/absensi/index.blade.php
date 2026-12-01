@@ -17,6 +17,16 @@
     </div>
 
     {{-- Pencarian & Filter Moderasi Admin --}}
+    @if(($staleRunningCount ?? 0) > 0)
+        <div class="alert alert-warning" style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap;">
+            <span>Ada <strong>{{ $staleRunningCount }} sesi pekerjaan hari sebelumnya</strong> yang masih berstatus Berjalan.</span>
+            <form method="POST" action="{{ route('admin.absensi.close-stale') }}" onsubmit="return confirm('Tandai selesai semua sesi berjalan dari hari sebelumnya?')" style="margin:0;">
+                @csrf
+                <button type="submit" class="btn btn-primary btn-sm">Tutup Semua Sesi Lama ({{ $staleRunningCount }})</button>
+            </form>
+        </div>
+    @endif
+
     <section class="card" style="padding:14px;">
         <form method="GET" action="{{ route('admin.absensi.index') }}" class="stack" style="gap:10px;">
             <div style="display:flex; gap:8px; flex-wrap:wrap;">

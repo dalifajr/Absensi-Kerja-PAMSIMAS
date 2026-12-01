@@ -137,6 +137,13 @@ class PenerimaBantuanController extends Controller
 
     public function destroy(PenerimaBantuan $penerima): RedirectResponse
     {
+        $kegiatanCount = $penerima->absensiKegiatan()->count();
+        if ($kegiatanCount > 0) {
+            return redirect()
+                ->route('admin.penerima.index')
+                ->with('warning', "Penerima {$penerima->nama} sudah memiliki {$kegiatanCount} laporan pekerjaan SR sehingga tidak dapat dihapus langsung (mencegah data & foto menjadi yatim). Hapus atau pindahkan laporan terkait di menu Moderasi Absensi terlebih dahulu.");
+        }
+
         $nama = $penerima->nama;
         $penerima->delete();
 

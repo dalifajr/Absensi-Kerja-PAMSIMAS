@@ -32,7 +32,7 @@
                 </div>
                 <div class="form-group">
                     <label class="form-label" for="add_upah">Tarif HOK Khusus (Rp, Opsional)</label>
-                    <input id="add_upah" type="number" name="upah_hok_khusus" inputmode="numeric" min="0" step="1000" class="form-control" value="{{ old('upah_hok_khusus') }}" placeholder="Kosong = ikut Rp {{ number_format($setting->default_upah_hok, 0, ',', '.') }}">
+                    <input id="add_upah" type="number" name="upah_hok_khusus" inputmode="numeric" min="0" step="1" class="form-control" value="{{ old('upah_hok_khusus') }}" placeholder="Kosong = ikut Rp {{ number_format($setting->default_upah_hok, 0, ',', '.') }}">
                 </div>
             </div>
             <button type="submit" class="btn btn-primary">Simpan Petugas Baru</button>
@@ -86,7 +86,7 @@
                                     </div>
                                     <div class="form-group">
                                         <label class="form-label">Tarif HOK Khusus (Rp)</label>
-                                        <input type="number" name="upah_hok_khusus" inputmode="numeric" min="0" step="1000" class="form-control" value="{{ $p->upah_hok_khusus }}" placeholder="Kosong = ikut tarif default">
+                                        <input type="number" name="upah_hok_khusus" inputmode="numeric" min="0" step="1" class="form-control" value="{{ $p->upah_hok_khusus }}" placeholder="Kosong = ikut tarif default">
                                     </div>
                                 </div>
 

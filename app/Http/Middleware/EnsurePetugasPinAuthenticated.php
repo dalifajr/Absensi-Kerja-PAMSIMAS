@@ -31,6 +31,16 @@ class EnsurePetugasPinAuthenticated
             $message = 'PIN petugas telah diperbarui oleh Admin. Silakan masukkan PIN 4 digit terbaru.';
         }
 
+        // Pada permintaan AJAX/JSON (mis. upload foto di create/resume), wajib kembalikan 401 JSON — BUKAN 302 HTML!
+        if ($request->expectsJson()) {
+            return response()->json([
+                'ok' => false,
+                'code' => 'SESSION_EXPIRED',
+                'message' => $message ?? 'Sesi PIN petugas telah berakhir. Silakan masuk ulang menggunakan PIN 4 digit.',
+                'login_url' => route('petugas.login'),
+            ], 401);
+        }
+
         $request->session()->put('url.intended', $request->fullUrl());
 
         return redirect()

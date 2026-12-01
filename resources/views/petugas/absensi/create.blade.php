@@ -177,6 +177,10 @@
                     <div style="font-size:12px; opacity:0.85;">Penerima Manfaat Terpilih:</div>
                     <div id="selectedPenerimaName" style="font-size:16px; font-weight:800;"></div>
                     <div id="selectedPenerimaMeta" style="font-size:13px;"></div>
+                    <div id="selectedPenerimaResumeBox" style="display:none; margin-top:10px; padding-top:8px; border-top:1px solid rgba(11,87,208,0.2);">
+                        <div style="font-size:12px; font-weight:700; margin-bottom:6px;">Penerima ini sudah memiliki sesi Sedang Berjalan hari ini:</div>
+                        <a id="selectedPenerimaResumeLink" href="#" class="btn btn-primary btn-sm">+ Lanjutkan Sesi Berjalan (Tanpa Buat Laporan Ganda)</a>
+                    </div>
                 </div>
 
                 <div id="penerimaResultsList" class="stack" style="max-height: 310px; overflow-y: auto; padding-right: 4px;"></div>
@@ -335,7 +339,9 @@
         <div class="progress-track" style="margin-bottom:14px;">
             <div id="uploadProgressBar" class="progress-fill" style="width:15%;"></div>
         </div>
-        <div id="uploadErrorActions" style="display:none; gap:8px; justify-content:center;">
+        <div id="uploadErrorActions" style="display:none; gap:8px; justify-content:center; flex-wrap:wrap;">
+            <a id="reloginUploadBtn" href="{{ route('petugas.login') }}" class="btn btn-primary btn-sm" style="display:none;">Masuk PIN Ulang</a>
+            <button type="button" id="reloadUploadBtn" class="btn btn-primary btn-sm" style="display:none;" onclick="window.location.reload()">Muat Ulang Halaman</button>
             <button type="button" id="retryUploadBtn" class="btn btn-primary btn-sm">Coba Kirim Ulang</button>
             <button type="button" id="closeUploadOverlayBtn" class="btn btn-outlined btn-sm">Kembali ke Form</button>
         </div>
@@ -486,6 +492,17 @@
         document.getElementById('selectedPenerimaName').textContent = (item.no_urut ? `#${item.no_urut} ` : '') + item.nama;
         document.getElementById('selectedPenerimaMeta').textContent =
             `ID: ${item.masked_id} | Status: ${item.status_label} | Progres: ${item.progress_percent}% (${item.progress_count}/${item.progress_total} tahap)`;
+
+        const resumeBox = document.getElementById('selectedPenerimaResumeBox');
+        const resumeLink = document.getElementById('selectedPenerimaResumeLink');
+        if (resumeBox && resumeLink) {
+            if (item.resume_url) {
+                resumeLink.href = item.resume_url;
+                resumeBox.style.display = 'block';
+            } else {
+                resumeBox.style.display = 'none';
+            }
+        }
 
         const srLokasi = document.getElementById('srLokasiInput');
         if (!keepExistingLokasi || isSwitching) {
@@ -715,6 +732,7 @@
                     outWarn.style.display = inProjectArea ? 'none' : 'block';
                 }
                 updateWatermarkPreviewInfo();
+                renderPhotoPreviews();
                 return;
             }
         } catch (_) {}
@@ -835,6 +853,7 @@
                 item.file = reprocessed.file;
                 item.previewUrl = reprocessed.previewUrl;
                 item.sizeKb = reprocessed.sizeKb;
+                item.hasGps = Boolean(useGpsForWatermark() && gpsCoords.lat && gpsCoords.lng);
             }
             renderPhotoPreviews();
         } catch (err) {
@@ -867,6 +886,7 @@
                     previewUrl: processed.previewUrl,
                     sizeKb: processed.sizeKb,
                     stage: autoStage,
+                    hasGps: Boolean(useGpsForWatermark() && gpsCoords.lat && gpsCoords.lng),
                 });
             }
 
@@ -935,7 +955,16 @@
         const sizeLabel = totalKb >= 1024 ? `${(totalKb / 1024).toFixed(1)} MB` : `${totalKb} KB`;
         badge.textContent = processedPhotos.length > 0 ? `${processedPhotos.length} foto (±${sizeLabel})` : '0 foto';
         badge.className = 'badge ' + (processedPhotos.length > 0 ? 'badge-primary' : 'badge-neutral');
-        if (rewmAllBtn) rewmAllBtn.style.display = processedPhotos.length > 0 ? 'inline-flex' : 'none';
+        if (rewmAllBtn) {
+            rewmAllBtn.style.display = processedPhotos.length > 0 ? 'inline-flex' : 'none';
+            const missingGpsCount = (useGpsForWatermark() && gpsCoords.lat && gpsCoords.lng)
+                ? processedPhotos.filter((p) => !p.hasGps).length
+                : 0;
+            rewmAllBtn.textContent = missingGpsCount > 0
+                ? `Perbarui Watermark (${missingGpsCount} belum GPS)`
+                : 'Perbarui Watermark';
+            rewmAllBtn.className = 'btn btn-sm ' + (missingGpsCount > 0 ? 'btn-primary' : 'btn-tonal');
+        }
 
         if (jenis === 'sr') {
             if (processedPhotos.length < 5) {
@@ -1151,10 +1180,24 @@
             });
 
             barEl.style.width = '85%';
-            const data = await resp.json().catch(() => ({}));
+            const data = await resp.json().catch(() => null);
 
-            if (!resp.ok) {
-                const firstErr = data.errors ? Object.values(data.errors)[0][0] : (data.message || 'Gagal menyimpan data.');
+            if (resp.status === 401 || (data && data.code === 'SESSION_EXPIRED')) {
+                const err = new Error(data?.message || 'Sesi PIN Anda telah berakhir atau PIN diubah Admin. Silakan masuk PIN kembali (draft form Anda tetap tersimpan).');
+                err.kind = 'auth';
+                err.loginUrl = data?.login_url || @json(route('petugas.login'));
+                throw err;
+            }
+            if (resp.status === 419) {
+                const err = new Error('Halaman terlalu lama terbuka (token keamanan kedaluwarsa). Muat ulang halaman lalu kirim kembali.');
+                err.kind = 'csrf';
+                throw err;
+            }
+            if (resp.status === 413) {
+                throw new Error('Total ukuran foto terlalu besar untuk sekali kirim. Kurangi jumlah foto lalu lanjutkan sisanya lewat tombol Resume.');
+            }
+            if (!resp.ok || !data || data.ok !== true) {
+                const firstErr = data?.errors ? Object.values(data.errors)[0][0] : (data?.message || 'Gagal menyimpan data. Periksa koneksi lalu coba lagi.');
                 throw new Error(firstErr);
             }
 
@@ -1165,9 +1208,18 @@
             isSubmitting = false;
             submitBtn.disabled = false;
             if (submitContinueBtn) submitContinueBtn.disabled = false;
-            titleEl.textContent = 'Pengiriman Terganggu';
-            descEl.textContent = (err?.message || 'Koneksi terputus.') + ' Data dan foto Anda tetap aman di layar ini.';
+            titleEl.textContent = err?.kind === 'auth' ? 'Sesi PIN Berakhir' : 'Pengiriman Terganggu';
+            descEl.textContent = (err?.message || 'Koneksi terputus.') + (err?.kind ? '' : ' Data dan foto Anda tetap aman di layar ini.');
             barEl.style.width = '100%';
+            const reloginBtn = document.getElementById('reloginUploadBtn');
+            const reloadBtn = document.getElementById('reloadUploadBtn');
+            const retryBtn = document.getElementById('retryUploadBtn');
+            if (reloginBtn) {
+                reloginBtn.style.display = err?.kind === 'auth' ? 'inline-flex' : 'none';
+                if (err?.loginUrl) reloginBtn.href = err.loginUrl;
+            }
+            if (reloadBtn) reloadBtn.style.display = err?.kind === 'csrf' ? 'inline-flex' : 'none';
+            if (retryBtn) retryBtn.style.display = (err?.kind === 'auth' || err?.kind === 'csrf') ? 'none' : 'inline-flex';
             errActions.style.display = 'flex';
         }
     }

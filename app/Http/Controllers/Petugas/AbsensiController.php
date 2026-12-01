@@ -78,6 +78,10 @@ class AbsensiController extends Controller
             ->values()
             ->all();
 
+        $activeTodayByPenerima = $activeTodaySessions
+            ->whereNotNull('penerima_bantuan_id')
+            ->keyBy('penerima_bantuan_id');
+
         $recentPipaSegments = AbsensiKegiatan::query()
             ->where('jenis_pekerjaan', AbsensiKegiatan::JENIS_PIPA)
             ->whereNotNull('lokasi_titik')
@@ -99,8 +103,9 @@ class AbsensiController extends Controller
             ->orderBy('nama')
             ->get(['id', 'no_urut_pdf', 'id_cpm', 'nama', 'desa', 'kecamatan', 'lokasi_titik', 'status']);
 
-        $penerimaPayload = $penerimaList->map(function (PenerimaBantuan $p) use ($todayPenerimaIds) {
+        $penerimaPayload = $penerimaList->map(function (PenerimaBantuan $p) use ($todayPenerimaIds, $activeTodayByPenerima) {
             $prog = $p->srProgress();
+            $activeSess = $activeTodayByPenerima->get($p->id);
 
             return [
                 'id' => $p->id,
@@ -117,6 +122,8 @@ class AbsensiController extends Controller
                 'progress_total' => $prog['total'],
                 'progress_percent' => $prog['percent'],
                 'has_today_session' => in_array($p->id, $todayPenerimaIds, true),
+                'active_today_session_id' => $activeSess?->id,
+                'resume_url' => $activeSess ? route('petugas.absensi.resume', $activeSess) : null,
             ];
         })->values()->all();
 

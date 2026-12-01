@@ -475,6 +475,7 @@ class AbsensiAndHokWorkflowTest extends TestCase
         }
         $pdfInZip = (string) $zip->getFromName('00_LAPORAN_PROGRES_SR.pdf');
         $csvInZip = (string) $zip->getFromName('01_REKAP_PENERIMA_SR.csv');
+        $logCsvInZip = (string) $zip->getFromName('02_LOG_SEMUA_PEKERJAAN.csv');
         $zip->close();
 
         $this->assertContains('00_RINGKASAN_PROYEK.txt', $entries);
@@ -484,6 +485,8 @@ class AbsensiAndHokWorkflowTest extends TestCase
         $this->assertStringStartsWith('%PDF-', $pdfInZip);
         $this->assertStringStartsWith("\xEF\xBB\xBF", $csvInZip);
         $this->assertStringContainsString(';', $csvInZip);
+        $this->assertStringContainsString('"Status Sesi"', $logCsvInZip);
+        $this->assertStringContainsString('"Sumber Input"', $logCsvInZip);
 
         // Pastikan foto SR masuk ke folder penerima masing-masing dengan nama tahap + ringkasan.txt
         $srEntries = array_values(array_filter($entries, fn (string $e) => str_starts_with($e, 'Pemasangan_SR/')));
@@ -977,5 +980,18 @@ class AbsensiAndHokWorkflowTest extends TestCase
             ->assertOk()
             ->assertSee('2/3 Tahap Pipa')
             ->assertSee('Mulai Sesi Hari Ini');
+
+        // 6. Admin: proteksi hapus penerima yang sudah punya laporan SR + tutup massal sesi lama saja (sesi hari ini tetap berjalan)
+        $admin = User::query()->firstOrFail();
+        $this->actingAs($admin);
+
+        $this->delete("/admin/penerima/{$penerima->id}")
+            ->assertRedirect('/admin/penerima')
+            ->assertSessionHas('warning');
+        $this->assertDatabaseHas('penerima_bantuan', ['id' => $penerima->id]);
+
+        $this->post('/admin/absensi/tutup-sesi-lama')->assertRedirect()->assertSessionHas('success');
+        $this->assertTrue($oldKeg->fresh()->isSelesaiHariIni());
+        $this->assertTrue($kegiatan->fresh()->isBerjalan());
     }
 }

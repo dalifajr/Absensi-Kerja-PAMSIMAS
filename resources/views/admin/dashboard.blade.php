@@ -108,10 +108,25 @@
 
     {{-- Aktivitas Lapangan Terbaru --}}
     <section class="card">
-        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:12px;">
-            <h2 class="section-title" style="margin:0;">Laporan Lapangan Terbaru</h2>
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:12px; flex-wrap:wrap;">
+            <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                <h2 class="section-title" style="margin:0;">Laporan Lapangan Terbaru</h2>
+                @if(($runningTodayCount ?? 0) > 0)
+                    <span class="badge badge-progres">{{ $runningTodayCount }} Berjalan Hari Ini</span>
+                @endif
+            </div>
             <a href="{{ route('admin.absensi.index') }}" style="font-size:13px; font-weight:700;">Kelola Semua</a>
         </div>
+
+        @if(($staleRunningCount ?? 0) > 0)
+            <div class="alert alert-warning" style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:12px; font-size:13px;">
+                <span>Ada <strong>{{ $staleRunningCount }} sesi pekerjaan hari sebelumnya</strong> yang masih berstatus Berjalan.</span>
+                <form method="POST" action="{{ route('admin.absensi.close-stale') }}" style="margin:0;">
+                    @csrf
+                    <button type="submit" class="btn btn-tonal btn-sm">Tutup Semua Sesi Lama</button>
+                </form>
+            </div>
+        @endif
 
         @if($recentActivities->isEmpty())
             <div class="empty-state">
@@ -126,6 +141,7 @@
                         <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px;">
                             <div>
                                 <span class="badge {{ $item->isSr() ? 'badge-primary' : 'badge-neutral' }}">{{ $item->jenisLabel() }}</span>
+                                <span class="badge {{ $item->isBerjalan() ? 'badge-progres' : 'badge-selesai' }}">{{ $item->sesiLabel() }}</span>
                                 @if($item->penerimaBantuan)
                                     <strong style="margin-left:6px;">{{ $item->penerimaBantuan->nama }}</strong>
                                 @elseif($item->panjang_pipa_meter)

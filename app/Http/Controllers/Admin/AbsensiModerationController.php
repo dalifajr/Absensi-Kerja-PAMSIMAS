@@ -54,6 +54,11 @@ class AbsensiModerationController extends Controller
             });
         }
 
+        $staleRunningCount = AbsensiKegiatan::query()
+            ->where('status_sesi', AbsensiKegiatan::SESI_BERJALAN)
+            ->whereDate('tanggal', '<', now()->toDateString())
+            ->count();
+
         return view('admin.absensi.index', [
             'kegiatanList' => $query->paginate(20)->withQueryString(),
             'jenis' => $jenis,
@@ -61,7 +66,29 @@ class AbsensiModerationController extends Controller
             'startDate' => $startDate,
             'endDate' => $endDate,
             'statusSesi' => $statusSesi,
+            'staleRunningCount' => $staleRunningCount,
         ]);
+    }
+
+    /**
+     * Tutup massal seluruh sesi pekerjaan berstatus 'berjalan' dari tanggal sebelum hari ini.
+     */
+    public function closeStaleSessions(): RedirectResponse
+    {
+        $closed = AbsensiKegiatan::query()
+            ->where('status_sesi', AbsensiKegiatan::SESI_BERJALAN)
+            ->whereDate('tanggal', '<', now()->toDateString())
+            ->update([
+                'status_sesi' => AbsensiKegiatan::SESI_SELESAI,
+                'selesai_at' => now(),
+            ]);
+
+        return back()->with(
+            'success',
+            $closed > 0
+                ? "{$closed} sesi pekerjaan hari sebelumnya yang belum ditutup berhasil ditandai Selesai."
+                : 'Tidak ada sesi hari sebelumnya yang perlu ditutup.'
+        );
     }
 
     public function edit(AbsensiKegiatan $absensi): View

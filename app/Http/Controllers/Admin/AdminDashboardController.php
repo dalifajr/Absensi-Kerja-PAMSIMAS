@@ -28,12 +28,24 @@ class AdminDashboardController extends Controller
             ->limit(6)
             ->get();
 
+        $today = now()->toDateString();
+        $runningTodayCount = AbsensiKegiatan::query()
+            ->where('status_sesi', AbsensiKegiatan::SESI_BERJALAN)
+            ->whereDate('tanggal', $today)
+            ->count();
+        $staleRunningCount = AbsensiKegiatan::query()
+            ->where('status_sesi', AbsensiKegiatan::SESI_BERJALAN)
+            ->whereDate('tanggal', '<', $today)
+            ->count();
+
         return view('admin.dashboard', [
             'metrics' => $metrics,
             'rekapBulanIni' => $rekapBulanIni,
             'rekapTotal' => $rekapTotal,
             'hokBudget' => $hokBudget,
             'recentActivities' => $recentActivities,
+            'runningTodayCount' => $runningTodayCount,
+            'staleRunningCount' => $staleRunningCount,
         ]);
     }
 }

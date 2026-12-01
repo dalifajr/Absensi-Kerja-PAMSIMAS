@@ -67,6 +67,12 @@ class AuthAndPinAccessTest extends TestCase
             ->assertRedirect('/petugas/login')
             ->assertSessionHas('warning');
 
+        // Permintaan AJAX/JSON saat PIN sudah diganti WAJIB mengembalikan 401 JSON (bukan 302 HTML silent-fail!)
+        $this->postJson('/petugas/absensi', [])
+            ->assertStatus(401)
+            ->assertJsonPath('ok', false)
+            ->assertJsonPath('code', 'SESSION_EXPIRED');
+
         // Login ulang dengan PIN baru berhasil dan kembali ke halaman tujuan sebelumnya (/petugas/daftar)
         $this->post('/petugas/login', ['pin' => '7788'])
             ->assertRedirect('/petugas/daftar');

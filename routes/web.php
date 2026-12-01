@@ -107,6 +107,7 @@ Route::prefix('admin')->name('admin.')->group(function () {
 
         // Moderasi & Edit Log Absensi & Foto
         Route::get('/absensi', [AbsensiModerationController::class, 'index'])->name('absensi.index');
+        Route::post('/absensi/tutup-sesi-lama', [AbsensiModerationController::class, 'closeStaleSessions'])->name('absensi.close-stale');
         Route::get('/absensi/{absensi}/edit', [AbsensiModerationController::class, 'edit'])->name('absensi.edit');
         Route::put('/absensi/{absensi}', [AbsensiModerationController::class, 'update'])->name('absensi.update');
         Route::delete('/absensi/{absensi}', [AbsensiModerationController::class, 'destroy'])->name('absensi.destroy');

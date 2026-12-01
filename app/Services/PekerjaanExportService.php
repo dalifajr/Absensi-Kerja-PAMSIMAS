@@ -122,11 +122,13 @@ class PekerjaanExportService
                         $stages = $keg->allTahap();
                         $petugasNames = $keg->petugas->pluck('nama')->implode(', ');
                         $summaryLines[] = sprintf(
-                            '- %s | Tahap: %s | Petugas (%d): %s | Catatan: %s',
+                            '- %s [%s] | Tahap: %s | Petugas (%d): %s | Sumber: %s | Catatan: %s',
                             $keg->tanggal->toDateString(),
+                            $keg->sesiLabel(),
                             count($stages) ? implode(', ', $stages) : '-',
                             $keg->petugas->count(),
                             $petugasNames ?: '-',
+                            $keg->recorded_by ?: '-',
                             $keg->detail_kegiatan
                         );
 
@@ -177,6 +179,8 @@ class PekerjaanExportService
                     $summaryLines = [
                         'JENIS PEKERJAAN : Pemasangan Jalur Pipa',
                         'TANGGAL         : ' . $keg->tanggal->toDateString(),
+                        'STATUS SESI     : ' . $keg->sesiLabel() . ($keg->selesai_at ? ' (' . $keg->selesai_at->format('H:i') . ' WIB)' : ''),
+                        'SUMBER INPUT    : ' . ($keg->recorded_by ?: '-'),
                         'LOKASI / SEGMEN : ' . ($keg->lokasi_titik ?: '-'),
                         'PANJANG PIPA    : ' . ($keg->panjang_pipa_meter !== null ? $keg->panjang_pipa_meter . ' meter' : '-'),
                         'TAHAPAN         : ' . (count($stages) ? implode(', ', $stages) : '-'),
@@ -401,9 +405,9 @@ class PekerjaanExportService
     private function buildKegiatanCsv($kegiatanList): string
     {
         $headers = [
-            'No', 'Tanggal', 'Jenis Pekerjaan', 'Penerima Manfaat / Segmen',
+            'No', 'Tanggal', 'Jenis Pekerjaan', 'Status Sesi', 'Penerima Manfaat / Segmen',
             'Tahap Pekerjaan', 'Lokasi Titik', 'Panjang Pipa (m)',
-            'Jumlah Petugas', 'Daftar Petugas Hadir', 'Jumlah Foto', 'Catatan',
+            'Jumlah Petugas', 'Daftar Petugas Hadir', 'Jumlah Foto', 'Sumber Input', 'Catatan',
         ];
 
         $rows = [];
@@ -413,6 +417,7 @@ class PekerjaanExportService
                 $i + 1,
                 $k->tanggal->toDateString(),
                 $k->jenisLabel(),
+                $k->sesiLabel(),
                 $k->penerimaBantuan?->nama ?? ($k->lokasi_titik ?: 'Jalur Pipa'),
                 count($stages) ? implode(', ', $stages) : '-',
                 $k->lokasi_titik ?? '-',
@@ -420,6 +425,7 @@ class PekerjaanExportService
                 $k->petugas->count(),
                 $k->petugas->pluck('nama')->implode(', '),
                 $k->fotoKegiatan->count(),
+                $k->recorded_by ?: '-',
                 $k->detail_kegiatan,
             ];
         }
