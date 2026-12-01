@@ -19,16 +19,22 @@
     </div>
 
     {{-- Filter Rentang Tanggal & Jenis Pekerjaan --}}
+    @php
+        $periodBaseParams = ($activePreset ?? 'semua') !== 'custom'
+            ? ['preset' => $activePreset ?? 'semua']
+            : ['start_date' => $rekap['start_date'], 'end_date' => $rekap['end_date']];
+    @endphp
     <section class="card no-print">
         <div class="chip-row" style="margin-bottom:10px;">
-            <a href="{{ route('admin.rekap-hok.index', ['jenis' => $rekap['jenis']]) }}" class="chip">Bulan Ini</a>
-            <a href="{{ route('admin.rekap-hok.index', ['preset' => 'minggu', 'jenis' => $rekap['jenis']]) }}" class="chip">Minggu Ini</a>
-            <a href="{{ route('admin.rekap-hok.index', ['preset' => 'semua', 'jenis' => $rekap['jenis']]) }}" class="chip">Semua Periode</a>
+            <a href="{{ route('admin.rekap-hok.index', ['preset' => 'semua', 'jenis' => $rekap['jenis']]) }}" class="chip {{ ($activePreset ?? 'semua') === 'semua' ? 'is-active' : '' }}">Semua Periode</a>
+            <a href="{{ route('admin.rekap-hok.index', ['preset' => 'bulan_ini', 'jenis' => $rekap['jenis']]) }}" class="chip {{ ($activePreset ?? '') === 'bulan_ini' ? 'is-active' : '' }}">Bulan Ini</a>
+            <a href="{{ route('admin.rekap-hok.index', ['preset' => 'bulan_lalu', 'jenis' => $rekap['jenis']]) }}" class="chip {{ ($activePreset ?? '') === 'bulan_lalu' ? 'is-active' : '' }}">Bulan Lalu</a>
+            <a href="{{ route('admin.rekap-hok.index', ['preset' => 'minggu', 'jenis' => $rekap['jenis']]) }}" class="chip {{ ($activePreset ?? '') === 'minggu' ? 'is-active' : '' }}">Minggu Ini</a>
         </div>
         <div class="chip-row" style="margin-bottom:12px;">
-            <a href="{{ route('admin.rekap-hok.index', ['start_date' => $rekap['start_date'], 'end_date' => $rekap['end_date'], 'jenis' => 'semua']) }}" class="chip {{ $rekap['jenis'] === 'semua' ? 'is-active' : '' }}">Semua Pekerjaan</a>
-            <a href="{{ route('admin.rekap-hok.index', ['start_date' => $rekap['start_date'], 'end_date' => $rekap['end_date'], 'jenis' => 'sr']) }}" class="chip {{ $rekap['jenis'] === 'sr' ? 'is-active' : '' }}">Khusus Pemasangan SR</a>
-            <a href="{{ route('admin.rekap-hok.index', ['start_date' => $rekap['start_date'], 'end_date' => $rekap['end_date'], 'jenis' => 'pipa']) }}" class="chip {{ $rekap['jenis'] === 'pipa' ? 'is-active' : '' }}">Khusus Jalur Pipa</a>
+            <a href="{{ route('admin.rekap-hok.index', array_merge($periodBaseParams, ['jenis' => 'semua'])) }}" class="chip {{ $rekap['jenis'] === 'semua' ? 'is-active' : '' }}">Semua Pekerjaan</a>
+            <a href="{{ route('admin.rekap-hok.index', array_merge($periodBaseParams, ['jenis' => 'sr'])) }}" class="chip {{ $rekap['jenis'] === 'sr' ? 'is-active' : '' }}">Khusus Pemasangan SR</a>
+            <a href="{{ route('admin.rekap-hok.index', array_merge($periodBaseParams, ['jenis' => 'pipa'])) }}" class="chip {{ $rekap['jenis'] === 'pipa' ? 'is-active' : '' }}">Khusus Jalur Pipa</a>
         </div>
         <form method="GET" action="{{ route('admin.rekap-hok.index') }}" class="grid-2" style="align-items:end;">
             <input type="hidden" name="jenis" value="{{ $rekap['jenis'] }}">

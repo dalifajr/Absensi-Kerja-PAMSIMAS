@@ -474,15 +474,18 @@ class AbsensiAndHokWorkflowTest extends TestCase
             $entries[] = $zip->getNameIndex($i);
         }
         $pdfInZip = (string) $zip->getFromName('00_LAPORAN_PROGRES_SR.pdf');
+        $hokPdfInZip = (string) $zip->getFromName('00_REKAP_ABSENSI_HOK.pdf');
         $csvInZip = (string) $zip->getFromName('01_REKAP_PENERIMA_SR.csv');
         $logCsvInZip = (string) $zip->getFromName('02_LOG_SEMUA_PEKERJAAN.csv');
         $zip->close();
 
         $this->assertContains('00_RINGKASAN_PROYEK.txt', $entries);
         $this->assertContains('00_LAPORAN_PROGRES_SR.pdf', $entries);
+        $this->assertContains('00_REKAP_ABSENSI_HOK.pdf', $entries);
         $this->assertContains('01_REKAP_PENERIMA_SR.csv', $entries);
         $this->assertContains('02_LOG_SEMUA_PEKERJAAN.csv', $entries);
         $this->assertStringStartsWith('%PDF-', $pdfInZip);
+        $this->assertStringStartsWith('%PDF-', $hokPdfInZip);
         $this->assertStringStartsWith("\xEF\xBB\xBF", $csvInZip);
         $this->assertStringContainsString(';', $csvInZip);
         $this->assertStringContainsString('"Status Sesi"', $logCsvInZip);
@@ -918,13 +921,15 @@ class AbsensiAndHokWorkflowTest extends TestCase
         $kegiatan = AbsensiKegiatan::query()->findOrFail((int) $create->json('id'));
         $this->assertSame('Blok K', $penerima->fresh()->lokasi_titik);
 
-        // 2. Resume koreksi pekerja susulan TANPA unggah foto baru -> harus berhasil (200 OK) & HOK ikut bertambah
+        // 2. Resume koreksi pekerja susulan TANPA unggah foto baru + lokasi_titik GPS -> harus berhasil & TIDAK menimpa lokasi_titik master penerima!
         $this->postJson("/petugas/absensi/{$kegiatan->id}/lanjutkan", [
             'resume_token' => (string) Str::uuid(),
             'petugas_ids' => [$p1->id, $p2->id],
+            'lokasi_titik' => 'Blok K, Rambutan, Banyuasin',
             'status_sesi' => AbsensiKegiatan::SESI_BERJALAN,
         ])->assertOk();
         $this->assertSame(2, $kegiatan->petugas()->count());
+        $this->assertSame('Blok K', $penerima->fresh()->lokasi_titik);
 
         // 3. Resume dengan resume_token SAMA dikirim 2x (simulasi retry sinyal lemah) -> foto TIDAK boleh ganda!
         $resumeToken = (string) Str::uuid();
@@ -970,6 +975,9 @@ class AbsensiAndHokWorkflowTest extends TestCase
         $oldFoto = $oldKeg->fotoKegiatan()->firstOrFail();
         $this->delete("/petugas/absensi/{$oldKeg->id}/foto/{$oldFoto->id}")->assertSessionHasErrors('foto');
 
+        // Petugas tidak boleh membuka kembali sesi dari hari sebelumnya lewat endpoint reopen
+        $this->post("/petugas/absensi/{$oldKeg->id}/buka-kembali")->assertSessionHasErrors('sesi');
+
         // Halaman Resume sesi kemarin menampilkan peringatan proteksi HOK hari ini
         $this->get("/petugas/absensi/{$oldKeg->id}/lanjutkan")
             ->assertOk()
@@ -993,5 +1001,74 @@ class AbsensiAndHokWorkflowTest extends TestCase
         $this->post('/admin/absensi/tutup-sesi-lama')->assertRedirect()->assertSessionHas('success');
         $this->assertTrue($oldKeg->fresh()->isSelesaiHariIni());
         $this->assertTrue($kegiatan->fresh()->isBerjalan());
+    }
+
+    public function test_backdated_job_from_previous_month_immediately_shows_in_default_admin_and_petugas_recap(): void
+    {
+        Storage::fake('local');
+
+        $this->post('/petugas/login', ['pin' => '2026'])->assertRedirect('/');
+
+        $pekerja = Petugas::query()->whereNull('upah_hok_khusus')->aktif()->firstOrFail();
+        $lastMonthDate = now()->subMonthNoOverflow()->startOfMonth()->addDays(10)->toDateString();
+
+        // Petugas menginput pekerjaan yang terlewat pada bulan lalu
+        $resp = $this->postJson('/petugas/absensi', [
+            'idempotency_key' => (string) Str::uuid(),
+            'tanggal' => $lastMonthDate,
+            'petugas_ids' => [$pekerja->id],
+            'jenis_pekerjaan' => 'pipa',
+            'lokasi_titik' => 'Segmen Susulan Bulan Lalu',
+            'panjang_pipa_meter' => 35,
+            'photos' => [UploadedFile::fake()->image('backdate.jpg', 640, 480)],
+            'photo_stages' => ['Foto sebelum di gali'],
+        ])->assertOk()
+            ->assertJsonPath('ok', true);
+
+        $this->assertStringContainsString('Absensi tanggal', (string) $resp->json('message'));
+
+        // Membuka Rekap Petugas TANPA parameter tanggal harus langsung menampilkan HOK bulan lalu (default: Semua Periode)
+        $this->get('/petugas/rekap')
+            ->assertOk()
+            ->assertSee('Semua Periode')
+            ->assertSee('Segmen Susulan Bulan Lalu')
+            ->assertSee('1 HOK');
+
+        // Preset bulan_lalu menampilkan pekerjaan susulan, sedangkan preset bulan_ini memunculkan banner pengingat di luar rentang
+        $this->get('/petugas/rekap?preset=bulan_lalu')
+            ->assertOk()
+            ->assertSee('Segmen Susulan Bulan Lalu')
+            ->assertSee('1 HOK');
+
+        $this->get('/petugas/rekap?preset=bulan_ini')
+            ->assertOk()
+            ->assertSee('laporan kegiatan lain')
+            ->assertSee('0 HOK');
+
+        $this->get('/petugas/rekap?preset=minggu')->assertOk();
+        $this->get('/petugas/rekap?preset=semua')->assertOk()->assertSee('Segmen Susulan Bulan Lalu');
+
+        // Rekap HOK Admin & Dashboard Admin juga langsung menampilkan akumulasi HOK susulan
+        $admin = User::query()->firstOrFail();
+        $this->actingAs($admin);
+
+        $this->get('/admin/rekap-hok')
+            ->assertOk()
+            ->assertSee('Semua Periode')
+            ->assertSee('Segmen Susulan Bulan Lalu')
+            ->assertSee('Rp 100.000');
+
+        $this->get('/admin/rekap-hok?preset=bulan_lalu')
+            ->assertOk()
+            ->assertSee('Segmen Susulan Bulan Lalu');
+
+        $this->get('/admin/rekap-hok?preset=bulan_ini')
+            ->assertOk()
+            ->assertSee('laporan kegiatan lain');
+
+        $this->get('/admin')
+            ->assertOk()
+            ->assertSee('Total Akumulasi Upah HOK')
+            ->assertSee('Rp 100.000');
     }
 }

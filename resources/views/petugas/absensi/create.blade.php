@@ -89,6 +89,7 @@
                     <label class="form-label" for="tanggalInput">Tanggal Pekerjaan</label>
                     <input id="tanggalInput" type="date" name="tanggal" max="{{ now()->toDateString() }}" class="form-control" value="{{ old('tanggal', now()->toDateString()) }}" required>
                 </div>
+                <div id="backdateNoticeBox" class="alert alert-info" style="display:none; font-size:12px; margin-top:8px; margin-bottom:0; padding:8px 10px;"></div>
             </div>
 
             <div class="card">
@@ -361,6 +362,7 @@
     const KEC_DEFAULT = @json($setting->kecamatan_default);
     const PRESELECTED_ID = @json($preselectedPenerimaId);
     const SMART_DEFAULT_TODAY = @json($smartDefaultFromToday);
+    const TODAY_DATE = @json(now()->toDateString());
     const DRAFT_KEY = 'hamp_absensi_draft_v3';
 
     let currentStep = 1;
@@ -1202,6 +1204,7 @@
             }
 
             barEl.style.width = '100%';
+            processedPhotos = [];
             localStorage.removeItem(DRAFT_KEY);
             window.location.href = data.redirect_url || @json(route('petugas.daftar'));
         } catch (err) {
@@ -1249,11 +1252,30 @@
         } catch (_) {}
     }
 
+    function updateBackdateNotice() {
+        const box = document.getElementById('backdateNoticeBox');
+        const val = (document.getElementById('tanggalInput')?.value || '').trim();
+        if (!box) return;
+        if (val && val < TODAY_DATE) {
+            const parts = val.split('-');
+            const displayDate = parts.length === 3 ? `${parts[2]}-${parts[1]}-${parts[0]}` : val;
+            box.innerHTML = `<strong>Mode Input Pekerjaan Susulan (Tgl ${escapeHtml(displayDate)}):</strong> Pastikan daftar petugas yang tercentang di bawah sesuai dengan tim yang benar-benar bekerja pada tanggal tersebut agar HOK tercatat tepat.`;
+            box.style.display = 'block';
+        } else {
+            box.style.display = 'none';
+            box.textContent = '';
+        }
+    }
+
     ['tanggalInput', 'srLokasiInput', 'pipaLokasiInput', 'panjangPipaInput', 'detailKegiatanInput'].forEach((id) => {
-        document.getElementById(id)?.addEventListener('input', () => {
+        const el = document.getElementById(id);
+        const handler = () => {
+            if (id === 'tanggalInput') updateBackdateNotice();
             updateWatermarkPreviewInfo();
             saveDraft();
-        });
+        };
+        el?.addEventListener('input', handler);
+        if (id === 'tanggalInput') el?.addEventListener('change', handler);
     });
 
     // Restore preselected penerima atau draft sebelumnya (auto-expire 12 jam)
@@ -1295,6 +1317,14 @@
         } catch (_) {}
     }
 
+    window.addEventListener('beforeunload', (e) => {
+        if (processedPhotos.length > 0 && !isSubmitting) {
+            e.preventDefault();
+            e.returnValue = '';
+        }
+    });
+
+    updateBackdateNotice();
     updatePetugasSummary();
 })();
 </script>

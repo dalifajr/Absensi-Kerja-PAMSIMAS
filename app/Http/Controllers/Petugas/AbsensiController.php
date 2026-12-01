@@ -8,6 +8,7 @@ use App\Models\FotoKegiatan;
 use App\Models\PenerimaBantuan;
 use App\Models\Petugas;
 use App\Models\ProjectSetting;
+use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -216,13 +217,14 @@ class AbsensiController extends Controller
         }
 
         $setting = ProjectSetting::current();
+        $tanggalNormalized = Carbon::parse($validated['tanggal'])->toDateString();
         $photoFiles = $request->file('photos', []);
         $photoCount = is_array($photoFiles) ? count($photoFiles) : 0;
         $recordedBy = Auth::check()
             ? ('Admin: ' . (Auth::user()?->name ?? 'Admin'))
             : 'Portal Petugas (PIN)';
 
-        $kegiatan = DB::transaction(function () use ($validated, $request, $setting, $photoFiles, $photoStages, $tahapanUnik, $recordedBy) {
+        $kegiatan = DB::transaction(function () use ($validated, $tanggalNormalized, $request, $setting, $photoFiles, $photoStages, $tahapanUnik, $recordedBy) {
             $lokasiTitik = ! empty($validated['lokasi_titik'])
                 ? $this->dedupeLokasi((string) $validated['lokasi_titik'])
                 : ($setting->desa_default . ', ' . $setting->kecamatan_default);
@@ -242,7 +244,7 @@ class AbsensiController extends Controller
 
             $kegiatan = AbsensiKegiatan::query()->create([
                 'idempotency_key' => $validated['idempotency_key'],
-                'tanggal' => $validated['tanggal'],
+                'tanggal' => $tanggalNormalized,
                 'jenis_pekerjaan' => $validated['jenis_pekerjaan'],
                 'tahap_pekerjaan' => $tahapanUnik[0],
                 'tahapan_pekerjaan' => $tahapanUnik,
@@ -295,10 +297,11 @@ class AbsensiController extends Controller
         });
 
         $petugasRecorded = count(array_unique($validated['petugas_ids']));
+        $tanggalLabel = $kegiatan->tanggal->translatedFormat('d M Y');
         $sesiNote = $kegiatan->isBerjalan()
             ? ' Sesi ditandai Sedang Berjalan agar mudah dilanjutkan nanti.'
             : '';
-        $message = "Absensi ({$petugasRecorded} petugas hadir) dan dokumentasi {$kegiatan->jenisLabel()} berhasil disimpan.{$sesiNote}";
+        $message = "Absensi tanggal {$tanggalLabel} ({$petugasRecorded} petugas hadir) dan dokumentasi {$kegiatan->jenisLabel()} berhasil disimpan.{$sesiNote}";
         $warning = null;
 
         if ($kegiatan->isSr() && $photoCount < 5) {
@@ -485,12 +488,7 @@ class AbsensiController extends Controller
 
             if ($absensi->isSr() && $absensi->penerima_bantuan_id) {
                 $penerima = PenerimaBantuan::query()->find($absensi->penerima_bantuan_id);
-                if ($penerima) {
-                    if ($request->filled('lokasi_titik')) {
-                        $penerima->update(['lokasi_titik' => $this->dedupeLokasi((string) $validated['lokasi_titik'])]);
-                    }
-                    $penerima->syncStatusFromHistory();
-                }
+                $penerima?->syncStatusFromHistory();
             }
         });
 
@@ -559,6 +557,12 @@ class AbsensiController extends Controller
      */
     public function reopenToday(AbsensiKegiatan $absensi): RedirectResponse
     {
+        if (! $absensi->isToday()) {
+            return back()->withErrors([
+                'sesi' => 'Hanya sesi pekerjaan hari ini yang dapat dibuka kembali oleh petugas. Untuk koreksi tanggal sebelumnya, gunakan menu Moderasi Admin.',
+            ]);
+        }
+
         $absensi->update([
             'status_sesi' => AbsensiKegiatan::SESI_BERJALAN,
             'selesai_at' => null,

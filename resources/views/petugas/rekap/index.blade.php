@@ -18,16 +18,22 @@
         </div>
     </div>
 
+    @php
+        $periodBaseParams = ($activePreset ?? 'semua') !== 'custom'
+            ? ['preset' => $activePreset ?? 'semua']
+            : ['start_date' => $rekap['start_date'], 'end_date' => $rekap['end_date']];
+    @endphp
     <section class="card">
         <div class="chip-row" style="margin-bottom:10px;">
-            <a href="{{ route('petugas.rekap', ['jenis' => $rekap['jenis']]) }}" class="chip">Bulan Ini</a>
-            <a href="{{ route('petugas.rekap', ['preset' => 'minggu', 'jenis' => $rekap['jenis']]) }}" class="chip">Minggu Ini</a>
-            <a href="{{ route('petugas.rekap', ['preset' => 'semua', 'jenis' => $rekap['jenis']]) }}" class="chip">Semua Periode</a>
+            <a href="{{ route('petugas.rekap', ['preset' => 'semua', 'jenis' => $rekap['jenis']]) }}" class="chip {{ ($activePreset ?? 'semua') === 'semua' ? 'is-active' : '' }}">Semua Periode</a>
+            <a href="{{ route('petugas.rekap', ['preset' => 'bulan_ini', 'jenis' => $rekap['jenis']]) }}" class="chip {{ ($activePreset ?? '') === 'bulan_ini' ? 'is-active' : '' }}">Bulan Ini</a>
+            <a href="{{ route('petugas.rekap', ['preset' => 'bulan_lalu', 'jenis' => $rekap['jenis']]) }}" class="chip {{ ($activePreset ?? '') === 'bulan_lalu' ? 'is-active' : '' }}">Bulan Lalu</a>
+            <a href="{{ route('petugas.rekap', ['preset' => 'minggu', 'jenis' => $rekap['jenis']]) }}" class="chip {{ ($activePreset ?? '') === 'minggu' ? 'is-active' : '' }}">Minggu Ini</a>
         </div>
         <div class="chip-row" style="margin-bottom:12px;">
-            <a href="{{ route('petugas.rekap', ['start_date' => $rekap['start_date'], 'end_date' => $rekap['end_date'], 'jenis' => 'semua']) }}" class="chip {{ $rekap['jenis'] === 'semua' ? 'is-active' : '' }}">Semua Pekerjaan</a>
-            <a href="{{ route('petugas.rekap', ['start_date' => $rekap['start_date'], 'end_date' => $rekap['end_date'], 'jenis' => 'sr']) }}" class="chip {{ $rekap['jenis'] === 'sr' ? 'is-active' : '' }}">Pemasangan SR</a>
-            <a href="{{ route('petugas.rekap', ['start_date' => $rekap['start_date'], 'end_date' => $rekap['end_date'], 'jenis' => 'pipa']) }}" class="chip {{ $rekap['jenis'] === 'pipa' ? 'is-active' : '' }}">Jalur Pipa</a>
+            <a href="{{ route('petugas.rekap', array_merge($periodBaseParams, ['jenis' => 'semua'])) }}" class="chip {{ $rekap['jenis'] === 'semua' ? 'is-active' : '' }}">Semua Pekerjaan</a>
+            <a href="{{ route('petugas.rekap', array_merge($periodBaseParams, ['jenis' => 'sr'])) }}" class="chip {{ $rekap['jenis'] === 'sr' ? 'is-active' : '' }}">Pemasangan SR</a>
+            <a href="{{ route('petugas.rekap', array_merge($periodBaseParams, ['jenis' => 'pipa'])) }}" class="chip {{ $rekap['jenis'] === 'pipa' ? 'is-active' : '' }}">Jalur Pipa</a>
         </div>
         <form method="GET" action="{{ route('petugas.rekap') }}" class="grid-2" style="align-items:end;">
             <input type="hidden" name="jenis" value="{{ $rekap['jenis'] }}">

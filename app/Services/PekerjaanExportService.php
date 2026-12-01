@@ -49,8 +49,18 @@ class PekerjaanExportService
             $setting = ProjectSetting::current();
             $metrics = $this->metricsService->getDashboardMetrics();
 
-            // 1. Ringkasan Proyek (TXT)
+            // 1. Ringkasan Proyek (TXT) + Bundel PDF Rekap HOK (khusus scope 'semua')
             $zip->addFromString('00_RINGKASAN_PROYEK.txt', $this->buildProjectSummaryText($setting, $metrics, $scope));
+
+            if ($scope === 'semua') {
+                [$allStart, $allEnd] = $this->metricsService->resolveAllPeriodRange($setting);
+                $rekapAll = $this->metricsService->getHokRecap($allStart, $allEnd, 'semua');
+                $hokBudget = $this->metricsService->getHokBudgetSummary($metrics);
+                $zip->addFromString(
+                    '00_REKAP_ABSENSI_HOK.pdf',
+                    $this->pdfService->renderRekapPdf($setting, $rekapAll, true, $metrics, $hokBudget)
+                );
+            }
 
             // 2. Rekap Penerima SR (CSV)
             $penerimaList = PenerimaBantuan::query()

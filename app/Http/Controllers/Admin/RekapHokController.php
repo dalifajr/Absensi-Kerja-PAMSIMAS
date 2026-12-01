@@ -14,15 +14,20 @@ class RekapHokController extends Controller
 {
     public function index(Request $request, ProjectMetricsService $metricsService): View
     {
-        [$startDate, $endDate] = $this->resolveDateRange($request, $metricsService);
+        $range = $metricsService->resolveRecapDateRange(
+            $request->query('preset'),
+            $request->query('start_date'),
+            $request->query('end_date')
+        );
         $jenis = $this->resolveJenis($request);
-        $rekap = $metricsService->getHokRecap($startDate, $endDate, $jenis);
+        $rekap = $metricsService->getHokRecap($range['start_date'], $range['end_date'], $jenis);
         $hokBudget = $metricsService->getHokBudgetSummary();
 
         return view('admin.rekap-hok.index', [
             'setting' => ProjectSetting::current(),
             'rekap' => $rekap,
             'hokBudget' => $hokBudget,
+            'activePreset' => $range['active_preset'],
         ]);
     }
 
@@ -31,10 +36,14 @@ class RekapHokController extends Controller
         ProjectMetricsService $metricsService,
         RekapPdfService $pdfService
     ): Response {
-        [$startDate, $endDate] = $this->resolveDateRange($request, $metricsService);
+        $range = $metricsService->resolveRecapDateRange(
+            $request->query('preset'),
+            $request->query('start_date'),
+            $request->query('end_date')
+        );
         $jenis = $this->resolveJenis($request);
         $setting = ProjectSetting::current();
-        $rekap = $metricsService->getHokRecap($startDate, $endDate, $jenis);
+        $rekap = $metricsService->getHokRecap($range['start_date'], $range['end_date'], $jenis);
         $metrics = $metricsService->getDashboardMetrics();
         $hokBudget = $metricsService->getHokBudgetSummary($metrics);
 
@@ -47,27 +56,6 @@ class RekapHokController extends Controller
             'Content-Type' => 'application/pdf',
             'Content-Disposition' => "{$disposition}; filename=\"{$filename}\"",
         ]);
-    }
-
-    /**
-     * @return array{0: string, 1: string}
-     */
-    private function resolveDateRange(Request $request, ProjectMetricsService $metricsService): array
-    {
-        $preset = (string) $request->query('preset', '');
-
-        if ($preset === 'minggu') {
-            return [now()->startOfWeek()->toDateString(), now()->endOfWeek()->toDateString()];
-        }
-
-        if ($preset === 'semua') {
-            return $metricsService->resolveAllPeriodRange();
-        }
-
-        $start = $request->query('start_date') ?: now()->startOfMonth()->toDateString();
-        $end = $request->query('end_date') ?: now()->endOfMonth()->toDateString();
-
-        return [$start, $end];
     }
 
     private function resolveJenis(Request $request): string

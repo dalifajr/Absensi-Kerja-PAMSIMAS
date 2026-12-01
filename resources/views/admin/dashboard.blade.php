@@ -21,19 +21,19 @@
             <div class="stat-value" style="color:var(--secondary);">{{ number_format($metrics['total_pipa_meter'], 0, ',', '.') }} m</div>
             <div class="muted" style="font-size:12px;">{{ $metrics['total_sesi_pipa'] }} sesi kerja</div>
         </div>
-        <div class="card" style="background:var(--primary-container); border-color:#a8c7fa;">
-            <div class="stat-label" style="color:var(--on-primary-container);">Upah HOK Bulan Ini</div>
-            <div class="stat-value" style="font-size:1.3rem; color:var(--on-primary-container);">
+        <div class="card">
+            <div class="stat-label">Upah HOK ({{ now()->translatedFormat('M Y') }})</div>
+            <div class="stat-value" style="font-size:1.3rem;">
                 Rp {{ number_format($rekapBulanIni['grand_total_upah'], 0, ',', '.') }}
             </div>
-            <div style="font-size:12px; color:var(--on-primary-container);">{{ $rekapBulanIni['grand_total_hok'] }} HOK tercatat</div>
+            <div class="muted" style="font-size:12px;">{{ $rekapBulanIni['grand_total_hok'] }} HOK bulan ini</div>
         </div>
-        <div class="card">
-            <div class="stat-label">Total Akumulasi Upah</div>
-            <div class="stat-value" style="font-size:1.3rem;">
+        <div class="card" style="background:var(--primary-container); border-color:#a8c7fa;">
+            <div class="stat-label" style="color:var(--on-primary-container);">Total Akumulasi Upah HOK</div>
+            <div class="stat-value" style="font-size:1.3rem; color:var(--on-primary-container);">
                 Rp {{ number_format($rekapTotal['grand_total_upah'], 0, ',', '.') }}
             </div>
-            <div class="muted" style="font-size:12px;">{{ $rekapTotal['grand_total_hok'] }} total HOK (SR: {{ $rekapTotal['total_kegiatan_sr'] }} &middot; Pipa: {{ $rekapTotal['total_kegiatan_pipa'] }})</div>
+            <div style="font-size:12px; color:var(--on-primary-container);">{{ $rekapTotal['grand_total_hok'] }} total HOK (SR: {{ $rekapTotal['total_kegiatan_sr'] }} &middot; Pipa: {{ $rekapTotal['total_kegiatan_pipa'] }})</div>
         </div>
     </div>
 

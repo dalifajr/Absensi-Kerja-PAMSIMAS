@@ -408,7 +408,19 @@
         }
     }
 
-    async function rewatermarkAt(index, newStage) {
+    async function enforceSerahTerimaLock() {
+        if (JENIS !== 'sr') return;
+        for (let i = 0; i < processedPhotos.length; i++) {
+            if (processedPhotos[i].stage === SERAH_TERIMA && !canSelectSerahTerima(i)) {
+                const fallbackStage = pickNextStage();
+                showError(`Tahap Serah Terima dikunci kembali karena dokumentasi tahap 1–5 belum lengkap. Foto baru #${i + 1} dipindahkan ke "${fallbackStage}".`);
+                await rewatermarkAt(i, fallbackStage, true);
+                break;
+            }
+        }
+    }
+
+    async function rewatermarkAt(index, newStage, skipLockRecheck = false) {
         const item = processedPhotos[index];
         if (!item) return;
         if (JENIS === 'sr' && newStage === SERAH_TERIMA && !canSelectSerahTerima(index)) {
@@ -427,6 +439,10 @@
             item.previewUrl = proc.previewUrl;
             item.sizeKb = proc.sizeKb;
             item.stage = newStage;
+            item.hasGps = Boolean(useGpsForWatermark() && gpsCoords.lat && gpsCoords.lng);
+            if (!skipLockRecheck) {
+                await enforceSerahTerimaLock();
+            }
             renderPreviews();
             updateChecklist();
         } catch (err) {
@@ -497,9 +513,10 @@
                 </div>
             `;
             wrap.querySelector('img').addEventListener('click', () => window.openPhotoLightbox(p.previewUrl, `${p.stage} (${p.sizeKb} KB)`));
-            wrap.querySelector('.photo-remove-btn').addEventListener('click', () => {
+            wrap.querySelector('.photo-remove-btn').addEventListener('click', async () => {
                 URL.revokeObjectURL(p.previewUrl);
                 processedPhotos.splice(idx, 1);
+                await enforceSerahTerimaLock();
                 renderPreviews();
                 updateChecklist();
             });
@@ -612,6 +629,7 @@
                 throw new Error(firstErr);
             }
             barEl.style.width = '100%';
+            processedPhotos = [];
             window.location.href = data.redirect_url || @json(route('petugas.daftar', ['tab' => 'pekerjaan']));
         } catch (err) {
             isSubmitting = false;
@@ -648,6 +666,13 @@
         cb.addEventListener('change', () => {
             cb.closest('.petugas-card')?.classList.toggle('is-selected', cb.checked);
         });
+    });
+
+    window.addEventListener('beforeunload', (e) => {
+        if (processedPhotos.length > 0 && !isSubmitting) {
+            e.preventDefault();
+            e.returnValue = '';
+        }
     });
 
     updateChecklist();

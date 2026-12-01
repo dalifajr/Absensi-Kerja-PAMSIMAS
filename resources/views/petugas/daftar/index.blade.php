@@ -121,6 +121,12 @@
                             <div class="progress-track" style="height:7px;">
                                 <div class="progress-fill {{ $prog['percent'] >= 100 ? 'is-success' : '' }}" style="width: {{ $prog['percent'] }}%;"></div>
                             </div>
+                            @if($prog['completed_count'] > 0 && $prog['completed_count'] < $prog['total'])
+                                @php($missingTahap = array_values(array_diff(\App\Models\AbsensiKegiatan::TAHAP_SR, $prog['completed'])))
+                                <div class="muted" style="font-size:11.5px; margin-top:5px;">
+                                    Belum difoto: <strong>{{ implode(', ', $missingTahap) }}</strong>
+                                </div>
+                            @endif
                         </div>
                     </a>
                 @endforeach

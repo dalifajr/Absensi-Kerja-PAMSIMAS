@@ -62,7 +62,15 @@ class ProjectMetricsService
         $totalKegiatan = AbsensiKegiatan::query()->count();
         $totalFoto = FotoKegiatan::query()->count();
         $totalPetugasAktif = Petugas::query()->aktif()->count();
-        $lastKegiatan = AbsensiKegiatan::query()->orderByDesc('tanggal')->orderByDesc('id')->first();
+        $maxKegiatanUpdated = AbsensiKegiatan::query()->max('updated_at');
+        $maxFotoCreated = FotoKegiatan::query()->max('created_at');
+        $latestTimestamps = array_filter([
+            $maxKegiatanUpdated ? Carbon::parse((string) $maxKegiatanUpdated) : null,
+            $maxFotoCreated ? Carbon::parse((string) $maxFotoCreated) : null,
+        ]);
+        $terakhirUpdate = count($latestTimestamps) > 0
+            ? collect($latestTimestamps)->sortDesc()->first()
+            : null;
 
         // 1. Kecepatan pergerakan persentase SR per hari kerja aktif SR
         $hariKerjaSr = (int) (AbsensiKegiatan::query()
@@ -185,7 +193,73 @@ class ProjectMetricsService
             'proyeksi_tanggal_selesai' => $proyeksiTanggalSelesai,
             'status_jadwal' => $statusJadwal,
             'status_jadwal_label' => $statusJadwalLabel,
-            'terakhir_update' => $lastKegiatan?->created_at,
+            'terakhir_update' => $terakhirUpdate,
+        ];
+    }
+
+    /**
+     * Selesaikan rentang tanggal filter Rekap HOK & PDF dari parameter preset atau tanggal kustom.
+     * Default tanpa parameter adalah "semua" agar pekerjaan susulan lintas bulan langsung terlihat.
+     *
+     * @return array{start_date: string, end_date: string, active_preset: string}
+     */
+    public function resolveRecapDateRange(?string $preset, ?string $startDate, ?string $endDate): array
+    {
+        $preset = trim((string) $preset);
+
+        if ($preset === 'bulan_ini') {
+            return [
+                'start_date' => now()->startOfMonth()->toDateString(),
+                'end_date' => now()->endOfMonth()->toDateString(),
+                'active_preset' => 'bulan_ini',
+            ];
+        }
+
+        if ($preset === 'bulan_lalu') {
+            $prevMonth = now()->subMonthNoOverflow();
+
+            return [
+                'start_date' => $prevMonth->copy()->startOfMonth()->toDateString(),
+                'end_date' => $prevMonth->copy()->endOfMonth()->toDateString(),
+                'active_preset' => 'bulan_lalu',
+            ];
+        }
+
+        if ($preset === 'minggu') {
+            return [
+                'start_date' => now()->startOfWeek()->toDateString(),
+                'end_date' => now()->endOfWeek()->toDateString(),
+                'active_preset' => 'minggu',
+            ];
+        }
+
+        if ($preset === 'semua') {
+            [$allStart, $allEnd] = $this->resolveAllPeriodRange();
+
+            return [
+                'start_date' => $allStart,
+                'end_date' => $allEnd,
+                'active_preset' => 'semua',
+            ];
+        }
+
+        if (filled($startDate) || filled($endDate)) {
+            $start = filled($startDate) ? Carbon::parse((string) $startDate)->toDateString() : now()->startOfMonth()->toDateString();
+            $end = filled($endDate) ? Carbon::parse((string) $endDate)->toDateString() : now()->endOfMonth()->toDateString();
+
+            return [
+                'start_date' => $start,
+                'end_date' => $end,
+                'active_preset' => 'custom',
+            ];
+        }
+
+        [$allStart, $allEnd] = $this->resolveAllPeriodRange();
+
+        return [
+            'start_date' => $allStart,
+            'end_date' => $allEnd,
+            'active_preset' => 'semua',
         ];
     }
 

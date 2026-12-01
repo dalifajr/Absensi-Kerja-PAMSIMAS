@@ -14,13 +14,18 @@ class RekapPetugasController extends Controller
 {
     public function index(Request $request, ProjectMetricsService $metricsService): View
     {
-        [$start, $end] = $this->resolveDateRange($request, $metricsService);
+        $range = $metricsService->resolveRecapDateRange(
+            $request->query('preset'),
+            $request->query('start_date'),
+            $request->query('end_date')
+        );
         $jenis = $this->resolveJenis($request);
-        $rekap = $metricsService->getHokRecap($start, $end, $jenis);
+        $rekap = $metricsService->getHokRecap($range['start_date'], $range['end_date'], $jenis);
 
         return view('petugas.rekap.index', [
             'setting' => ProjectSetting::current(),
             'rekap' => $rekap,
+            'activePreset' => $range['active_preset'],
         ]);
     }
 
@@ -29,10 +34,14 @@ class RekapPetugasController extends Controller
         ProjectMetricsService $metricsService,
         RekapPdfService $pdfService
     ): Response {
-        [$start, $end] = $this->resolveDateRange($request, $metricsService);
+        $range = $metricsService->resolveRecapDateRange(
+            $request->query('preset'),
+            $request->query('start_date'),
+            $request->query('end_date')
+        );
         $jenis = $this->resolveJenis($request);
         $setting = ProjectSetting::current();
-        $rekap = $metricsService->getHokRecap($start, $end, $jenis);
+        $rekap = $metricsService->getHokRecap($range['start_date'], $range['end_date'], $jenis);
         $metrics = $metricsService->getDashboardMetrics();
 
         $pdfBinary = $pdfService->renderRekapPdf($setting, $rekap, false, $metrics, null);
@@ -44,27 +53,6 @@ class RekapPetugasController extends Controller
             'Content-Type' => 'application/pdf',
             'Content-Disposition' => "{$disposition}; filename=\"{$filename}\"",
         ]);
-    }
-
-    /**
-     * @return array{0: string, 1: string}
-     */
-    private function resolveDateRange(Request $request, ProjectMetricsService $metricsService): array
-    {
-        $preset = (string) $request->query('preset', '');
-
-        if ($preset === 'minggu') {
-            return [now()->startOfWeek()->toDateString(), now()->endOfWeek()->toDateString()];
-        }
-
-        if ($preset === 'semua') {
-            return $metricsService->resolveAllPeriodRange();
-        }
-
-        $start = $request->query('start_date') ?: now()->startOfMonth()->toDateString();
-        $end = $request->query('end_date') ?: now()->endOfMonth()->toDateString();
-
-        return [$start, $end];
     }
 
     private function resolveJenis(Request $request): string
