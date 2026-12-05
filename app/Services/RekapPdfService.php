@@ -381,7 +381,7 @@ class RekapPdfService
     private function preparePdfPhotoData(
         FotoKegiatan $foto,
         int $maxThumbDim = 640,
-        float $maxBoxW = 232.0,
+        float $maxBoxW = 228.0,
         float $maxBoxH = 240.0
     ): ?array {
         $cleanPath = ltrim(str_replace(['..', '\\'], ['', '/'], (string) $foto->file_path), '/');

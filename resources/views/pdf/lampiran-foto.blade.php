@@ -70,8 +70,8 @@
         table.photo-row-table {
             width: 100%;
             border-collapse: separate;
-            border-spacing: 7px 5px;
-            margin: 0 -7px 4px;
+            border-spacing: 6px 4px;
+            margin: 0 0 4px;
             page-break-inside: avoid;
         }
         table.photo-row-table td {

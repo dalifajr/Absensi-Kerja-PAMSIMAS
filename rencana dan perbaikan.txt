@@ -1,10 +1,6 @@
-Rapihkan tampilan auditor saat dibuka pada mode hp. karena teks tanjung makmur offside.
+tolong cek bug pada perubahan terakhir dengan teliti.
 
-kemudian buat saja menjadi 2 menu navigasi bar pada dashboard dan pekerjaan.
-
-dan untuk download PDF progress, saya ingin agar pekerjaan pipa juga dimasukan kedalam laporan beserta dengan foto dokumentasinya yang sudah disusun rapih.
-
-saat user mendownload file ekspor seperti pdf dan file zip, harus ditampilkan popup progress bar nya supaya user mengetahui proses sedang berjalan.
+saya penasaran apa perlakukan pekerjaan ketika pekerja melakukan pekerjaan SR, dan jika dalam satu hari pekerja dapat melakukan pemasangan 5 titik SR, bagaimana perlakuan pekerjaan tersebut pada menu tab foto pekerjaan?
 
 BACA!!! CATATAN UNTUK KAMU:
 - selalu memberikan /plan ke saya untuk saya review terlebih dahulu.

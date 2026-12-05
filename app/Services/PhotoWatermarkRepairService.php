@@ -24,19 +24,19 @@ class PhotoWatermarkRepairService
     public function inspect(?ProjectSetting $setting = null): array
     {
         $absensiMarga = AbsensiKegiatan::query()
-            ->whereRaw('LOWER(COALESCE(lokasi_titik, "")) LIKE ?', ['%marga%mulya%'])
+            ->whereRaw("LOWER(COALESCE(lokasi_titik, '')) LIKE ?", ['%marga%mulya%'])
             ->count();
 
         $penerimaMarga = PenerimaBantuan::query()
             ->where(function ($q) {
-                $q->whereRaw('LOWER(COALESCE(lokasi_titik, "")) LIKE ?', ['%marga%mulya%'])
-                    ->orWhereRaw('LOWER(COALESCE(desa, "")) LIKE ?', ['%marga%mulya%']);
+                $q->whereRaw("LOWER(COALESCE(lokasi_titik, '')) LIKE ?", ['%marga%mulya%'])
+                    ->orWhereRaw("LOWER(COALESCE(desa, '')) LIKE ?", ['%marga%mulya%']);
             })
             ->count();
 
         $photosAffected = FotoKegiatan::query()
             ->whereHas('kegiatan', function ($q) {
-                $q->whereRaw('LOWER(COALESCE(lokasi_titik, "")) LIKE ?', ['%marga%mulya%'])
+                $q->whereRaw("LOWER(COALESCE(lokasi_titik, '')) LIKE ?", ['%marga%mulya%'])
                     ->orWhere(function ($gpsQ) {
                         $gpsQ->whereNotNull('latitude')->whereNotNull('longitude');
                     });
@@ -83,7 +83,7 @@ class PhotoWatermarkRepairService
             $photoQuery->where('absensi_kegiatan_id', $singleKegiatanId);
         } elseif ($scope !== 'all') {
             $photoQuery->whereHas('kegiatan', function ($q) {
-                $q->whereRaw('LOWER(COALESCE(lokasi_titik, "")) LIKE ?', ['%marga%mulya%'])
+                $q->whereRaw("LOWER(COALESCE(lokasi_titik, '')) LIKE ?", ['%marga%mulya%'])
                     ->orWhere(function ($gpsQ) {
                         $gpsQ->whereNotNull('latitude')->whereNotNull('longitude');
                     });

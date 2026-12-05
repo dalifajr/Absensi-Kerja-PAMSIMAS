@@ -124,6 +124,11 @@
     if (closeBtn) closeBtn.addEventListener('click', closeBox);
     if (box) box.addEventListener('click', function (e) { if (e.target === box) closeBox(); });
     document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && box.style.display === 'flex') closeBox(); });
+    document.addEventListener('click', function (e) {
+        const trigger = e.target.closest('[data-lightbox-src]');
+        if (!trigger) return;
+        window.openPhotoLightbox(trigger.dataset.lightboxSrc, trigger.dataset.lightboxCaption || '');
+    });
 })();
 </script>
 @stack('scripts')

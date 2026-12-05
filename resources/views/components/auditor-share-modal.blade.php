@@ -55,9 +55,9 @@
             </div>
         </div>
 
-        {{-- Daftar Tautan yang Pernah Dibuat --}}
+        {{-- Daftar Tautan Aktif --}}
         <div>
-            <div style="font-size:13px; font-weight:800; margin-bottom:8px;">Tautan Auditor Aktif &amp; Riwayat</div>
+            <div style="font-size:13px; font-weight:800; margin-bottom:8px;">Tautan Auditor Aktif</div>
             <div id="auditorLinksList" class="stack" style="gap:8px;">
                 <div class="muted" style="font-size:12px;">Memuat daftar tautan...</div>
             </div>
@@ -146,18 +146,16 @@
     }
 
     function renderLinks(links) {
-        if (!Array.isArray(links) || links.length === 0) {
-            listEl.innerHTML = '<div class="muted" style="font-size:12px;">Belum ada tautan auditor yang dibuat.</div>';
+        const activeLinks = Array.isArray(links) ? links.filter((l) => l && l.is_usable) : [];
+        if (activeLinks.length === 0) {
+            listEl.innerHTML = '<div class="muted" style="font-size:12px;">Belum ada tautan auditor yang aktif.</div>';
             return;
         }
         listEl.innerHTML = '';
-        links.forEach((item) => {
+        activeLinks.forEach((item) => {
             const card = document.createElement('div');
             card.className = 'card-tonal';
             card.style.padding = '10px 12px';
-            const statusBadge = item.is_usable
-                ? '<span class="badge badge-selesai">Aktif</span>'
-                : '<span class="badge badge-neutral">Nonaktif</span>';
             const pipaBadge = item.include_excess_pipa
                 ? '<span class="badge badge-progres">Termasuk Pipa &gt; Target</span>'
                 : '<span class="badge badge-primary">Sesuai Target Pipa</span>';
@@ -165,7 +163,7 @@
             card.innerHTML = `
                 <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:6px; flex-wrap:wrap;">
                     <strong style="font-size:13px;">${esc(item.label)}</strong>
-                    <div style="display:flex; gap:4px; flex-wrap:wrap;">${statusBadge}${pipaBadge}</div>
+                    <div style="display:flex; gap:4px; flex-wrap:wrap;"><span class="badge badge-selesai">Aktif</span>${pipaBadge}</div>
                 </div>
                 <div class="muted" style="font-size:11px; margin-top:4px;">
                     Dibuat: ${esc(item.created_at_label)} oleh ${esc(item.created_by)} &middot; Dibuka: <strong>${item.access_count}x</strong>
@@ -174,7 +172,7 @@
                 <div style="display:flex; gap:6px; flex-wrap:wrap; margin-top:8px;">
                     <button type="button" class="btn btn-tonal btn-sm js-copy-link" data-url="${esc(item.url)}" style="min-height:34px; font-size:12px;">Salin Link</button>
                     <a href="${esc(item.url)}" target="_blank" rel="noopener" class="btn btn-outlined btn-sm" style="min-height:34px; font-size:12px;">Buka</a>
-                    ${item.is_active ? `<button type="button" class="btn btn-danger btn-sm js-revoke-link" data-revoke="${esc(item.revoke_url)}" style="min-height:34px; font-size:12px;">Nonaktifkan</button>` : ''}
+                    <button type="button" class="btn btn-danger btn-sm js-revoke-link" data-revoke="${esc(item.revoke_url)}" data-url="${esc(item.url)}" style="min-height:34px; font-size:12px;">Nonaktifkan</button>
                 </div>
             `;
             listEl.appendChild(card);
@@ -185,7 +183,7 @@
         });
         listEl.querySelectorAll('.js-revoke-link').forEach((btn) => {
             btn.addEventListener('click', async () => {
-                if (!confirm('Nonaktifkan tautan auditor ini? Auditor yang memegang link ini tidak akan bisa membukanya lagi.')) return;
+                if (!confirm('Nonaktifkan tautan auditor ini? Tautan akan dihapus dari daftar dan tidak bisa dibuka lagi.')) return;
                 btn.disabled = true;
                 try {
                     const r = await fetch(btn.dataset.revoke, {
@@ -193,7 +191,11 @@
                         headers: { 'Accept': 'application/json', 'X-CSRF-TOKEN': CSRF },
                     });
                     if (r.ok) {
-                        showFeedback('success', 'Tautan auditor berhasil dinonaktifkan.');
+                        if (createdInput && createdInput.value === btn.dataset.url) {
+                            createdBox.style.display = 'none';
+                            createdInput.value = '';
+                        }
+                        showFeedback('success', 'Tautan auditor berhasil dinonaktifkan dan dihapus dari daftar.');
                         loadShareData();
                     }
                 } catch (_) {

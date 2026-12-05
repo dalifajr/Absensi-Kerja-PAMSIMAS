@@ -20,6 +20,9 @@ class PekerjaanPenerimaController extends Controller
         $status = (string) $request->query('status', '');
         $jenis = (string) $request->query('jenis', '');
         $periode = (string) $request->query('periode', '');
+        $tanggal = preg_match('/^\d{4}-\d{2}-\d{2}$/', (string) $request->query('tanggal', ''))
+            ? (string) $request->query('tanggal')
+            : '';
         $today = now()->toDateString();
 
         $penerimaQuery = PenerimaBantuan::query()
@@ -51,7 +54,9 @@ class PekerjaanPenerimaController extends Controller
             $pekerjaanQuery->where('jenis_pekerjaan', $jenis);
         }
 
-        if ($periode === 'hari_ini') {
+        if ($tanggal !== '') {
+            $pekerjaanQuery->whereDate('tanggal', $tanggal);
+        } elseif ($periode === 'hari_ini') {
             $pekerjaanQuery->whereDate('tanggal', $today);
         }
 
@@ -66,6 +71,29 @@ class PekerjaanPenerimaController extends Controller
         $pekerjaanList = $pekerjaanQuery
             ->paginate(15, ['*'], 'pekerjaan_page')
             ->withQueryString();
+
+        // Hitung progres kumulatif rumah SR untuk seluruh penerima yang muncul pada halaman tab Pekerjaan (tanpa N+1)
+        $srPenerimaIdsOnPage = $pekerjaanList->getCollection()
+            ->pluck('penerima_bantuan_id')
+            ->filter()
+            ->unique()
+            ->values()
+            ->all();
+
+        $srProgressMap = [];
+        if (count($srPenerimaIdsOnPage) > 0) {
+            $penerimaForProg = PenerimaBantuan::query()
+                ->with([
+                    'absensiKegiatan:id,penerima_bantuan_id,tahap_pekerjaan,tahapan_pekerjaan',
+                    'absensiKegiatan.fotoKegiatan:id,absensi_kegiatan_id,tahap_pekerjaan',
+                ])
+                ->whereIn('id', $srPenerimaIdsOnPage)
+                ->get(['id', 'status']);
+
+            foreach ($penerimaForProg as $pItem) {
+                $srProgressMap[(int) $pItem->id] = $pItem->srProgress();
+            }
+        }
 
         // Ringkasan Kerja Hari Ini (self-check petugas sebelum pulang)
         $todayLogs = AbsensiKegiatan::query()
@@ -106,8 +134,10 @@ class PekerjaanPenerimaController extends Controller
             'status' => $status,
             'jenis' => $jenis,
             'periode' => $periode,
+            'tanggal' => $tanggal,
             'penerimaList' => $penerimaList,
             'pekerjaanList' => $pekerjaanList,
+            'srProgressMap' => $srProgressMap,
             'todaySummary' => $todaySummary,
             'counts' => $counts,
         ]);

@@ -38,8 +38,11 @@
                 <input type="hidden" name="jenis" value="{{ $jenis }}">
             @endif
             <input type="search" name="q" value="{{ $search }}" enterkeyhint="search" class="form-control" placeholder="{{ $tab === 'penerima' ? 'Cari nama penerima manfaat...' : 'Cari nama penerima, lokasi, atau kegiatan...' }}" style="flex:1; min-width:190px;">
+            @if($tab === 'pekerjaan')
+                <input type="date" name="tanggal" value="{{ $tanggal ?? '' }}" aria-label="Filter tanggal pekerjaan" class="form-control" style="width:auto; min-width:148px;">
+            @endif
             <button type="submit" class="btn btn-primary btn-sm">Cari</button>
-            @if($search || $status || $jenis)
+            @if($search || $status || $jenis || ($tanggal ?? ''))
                 <a href="{{ route('petugas.daftar', ['tab' => $tab]) }}" class="btn btn-outlined btn-sm">Reset</a>
             @endif
         </form>
@@ -53,10 +56,10 @@
             </div>
         @else
             <div class="chip-row">
-                <a href="{{ route('petugas.daftar', ['tab' => 'pekerjaan', 'q' => $search]) }}" class="chip {{ $jenis === '' && $periode === '' ? 'is-active' : '' }}">Semua</a>
-                <a href="{{ route('petugas.daftar', ['tab' => 'pekerjaan', 'q' => $search, 'periode' => 'hari_ini', 'jenis' => $jenis]) }}" class="chip {{ $periode === 'hari_ini' ? 'is-active' : '' }}">Hari Ini ({{ $todaySummary['total_sesi'] }})</a>
-                <a href="{{ route('petugas.daftar', ['tab' => 'pekerjaan', 'q' => $search, 'jenis' => 'sr', 'periode' => $periode]) }}" class="chip {{ $jenis === 'sr' ? 'is-active' : '' }}">Pemasangan SR</a>
-                <a href="{{ route('petugas.daftar', ['tab' => 'pekerjaan', 'q' => $search, 'jenis' => 'pipa', 'periode' => $periode]) }}" class="chip {{ $jenis === 'pipa' ? 'is-active' : '' }}">Jalur Pipa</a>
+                <a href="{{ route('petugas.daftar', array_filter(['tab' => 'pekerjaan', 'q' => $search, 'tanggal' => $tanggal ?? ''])) }}" class="chip {{ $jenis === '' && $periode === '' ? 'is-active' : '' }}">Semua</a>
+                <a href="{{ route('petugas.daftar', array_filter(['tab' => 'pekerjaan', 'q' => $search, 'periode' => 'hari_ini', 'jenis' => $jenis])) }}" class="chip {{ $periode === 'hari_ini' && !($tanggal ?? '') ? 'is-active' : '' }}">Hari Ini ({{ $todaySummary['total_sesi'] }})</a>
+                <a href="{{ route('petugas.daftar', array_filter(['tab' => 'pekerjaan', 'q' => $search, 'jenis' => 'sr', 'periode' => $periode, 'tanggal' => $tanggal ?? ''])) }}" class="chip {{ $jenis === 'sr' ? 'is-active' : '' }}">Pemasangan SR</a>
+                <a href="{{ route('petugas.daftar', array_filter(['tab' => 'pekerjaan', 'q' => $search, 'jenis' => 'pipa', 'periode' => $periode, 'tanggal' => $tanggal ?? ''])) }}" class="chip {{ $jenis === 'pipa' ? 'is-active' : '' }}">Jalur Pipa</a>
             </div>
         @endif
     </section>
@@ -94,7 +97,9 @@
         @else
             <div class="stack">
                 @foreach($penerimaList as $p)
-                    @php($prog = $p->srProgress())
+                    @php
+                        $prog = $p->srProgress();
+                    @endphp
                     <a href="{{ route('petugas.penerima.show', $p) }}" class="card" style="display:block; color:inherit;">
                         <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:12px;">
                             <div style="min-width:0;">
@@ -125,7 +130,9 @@
                                 <div class="progress-fill {{ $prog['percent'] >= 100 ? 'is-success' : '' }}" style="width: {{ $prog['percent'] }}%;"></div>
                             </div>
                             @if($prog['completed_count'] > 0 && $prog['completed_count'] < $prog['total'])
-                                @php($missingTahap = array_values(array_diff(\App\Models\AbsensiKegiatan::TAHAP_SR, $prog['completed'])))
+                                @php
+                                    $missingTahap = array_values(array_diff(\App\Models\AbsensiKegiatan::TAHAP_SR, $prog['completed']));
+                                @endphp
                                 <div class="muted" style="font-size:11.5px; margin-top:5px;">
                                     Belum difoto: <strong>{{ implode(', ', $missingTahap) }}</strong>
                                 </div>
@@ -148,98 +155,139 @@
                 <a href="{{ route('petugas.absensi.create') }}" class="btn btn-primary btn-sm">Input Absensi Sekarang</a>
             </div>
         @else
-            <div class="stack">
-                @foreach($pekerjaanList as $k)
-                    <article class="card" style="{{ $k->isBerjalan() ? 'border-color:var(--primary);' : '' }}">
-                        <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px; flex-wrap:wrap;">
-                            <div style="display:flex; flex-wrap:wrap; gap:6px;">
-                                <span class="badge {{ $k->isSr() ? 'badge-primary' : 'badge-neutral' }}">{{ $k->jenisLabel() }}</span>
-                                <span class="badge {{ $k->isBerjalan() ? 'badge-progres' : 'badge-selesai' }}">{{ $k->sesiLabel() }}</span>
-                                @if($k->isPipa())
-                                    @php($pipaStageCount = count($k->allTahap()))
-                                    <span class="badge {{ $pipaStageCount >= 3 ? 'badge-selesai' : 'badge-primary' }}">{{ $pipaStageCount }}/3 Tahap Pipa</span>
+            @php
+                $groupedWork = $pekerjaanList->getCollection()->groupBy(fn ($item) => $item->tanggal->toDateString());
+            @endphp
+            <div class="stack" style="gap:12px;">
+                @foreach($groupedWork as $dateKey => $dayItems)
+                    @php
+                        $daySr = $dayItems->where('jenis_pekerjaan', \App\Models\AbsensiKegiatan::JENIS_SR)->count();
+                        $dayPipa = $dayItems->where('jenis_pekerjaan', \App\Models\AbsensiKegiatan::JENIS_PIPA)->count();
+                        $dayFoto = $dayItems->sum(fn ($x) => $x->fotoKegiatan->count());
+                        $dayTitle = \Carbon\Carbon::parse($dateKey)->translatedFormat('l, d M Y');
+                    @endphp
+                    <details class="card-tonal" open style="padding:12px;">
+                        <summary style="cursor:pointer; list-style:none; display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; font-weight:800; font-size:14px;">
+                            <span>{{ $dayTitle }}</span>
+                            <span style="display:flex; gap:5px; flex-wrap:wrap; font-weight:700;">
+                                @if($daySr > 0)
+                                    <span class="badge badge-primary">{{ $daySr }} SR</span>
                                 @endif
-                                @foreach($k->allTahap() as $th)
-                                    <span class="badge badge-neutral">{{ $th }}</span>
-                                @endforeach
-                                @if($k->status_sr_hasil)
-                                    <span class="badge badge-{{ $k->status_sr_hasil }}">SR: {{ ucfirst($k->status_sr_hasil) }}</span>
+                                @if($dayPipa > 0)
+                                    <span class="badge badge-neutral">{{ $dayPipa }} Pipa</span>
                                 @endif
-                            </div>
-                            <span class="muted" style="font-size:12px; font-weight:600;">{{ $k->tanggal->translatedFormat('d M Y') }}</span>
-                        </div>
+                                <span class="badge badge-selesai">{{ $dayFoto }} Foto</span>
+                            </span>
+                        </summary>
 
-                        <h2 style="margin:8px 0 2px; font-size:16px;">
-                            @if($k->penerimaBantuan)
-                                <a href="{{ route('petugas.penerima.show', $k->penerimaBantuan) }}" style="color:var(--on-surface);">
-                                    {{ $k->penerimaBantuan->nama }}
-                                </a>
-                            @else
-                                Pemasangan Jalur Pipa {{ $k->panjang_pipa_meter ? '(' . number_format((float) $k->panjang_pipa_meter, 1, ',', '.') . ' meter)' : '' }}
-                            @endif
-                        </h2>
-
-                        @if($k->lokasi_titik)
-                            <div class="muted" style="font-size:13px;">Lokasi: {{ $k->lokasi_titik }}</div>
-                        @endif
-
-                        <p style="margin:8px 0; font-size:14px;">{{ $k->detail_kegiatan }}</p>
-
-                        <div class="muted" style="font-size:12px; margin-bottom:10px;">
-                            Petugas hadir ({{ $k->petugas->count() }}):
-                            <strong>{{ $k->petugas->pluck('nama')->implode(', ') }}</strong>
-                        </div>
-
-                        @if($k->fotoKegiatan->isNotEmpty())
-                            <div class="photo-grid">
-                                @foreach($k->fotoKegiatan as $foto)
-                                    @php($capStage = $foto->tahap_pekerjaan ?: $k->tahap_pekerjaan)
-                                    <div class="photo-thumb-card" style="cursor:pointer;" onclick="window.openPhotoLightbox('{{ $foto->url() }}', '{{ addslashes(($k->penerimaBantuan?->nama ?? $k->jenisLabel()) . ($capStage ? ' - ' . $capStage : '')) }} ({{ $k->tanggal->translatedFormat('d M Y') }})')">
-                                        <img src="{{ $foto->url() }}" alt="Foto dokumentasi" loading="lazy">
-                                        @if($capStage)
-                                            <span style="position:absolute; left:6px; bottom:6px; right:6px; background:rgba(15,23,42,0.82); color:#fff; font-size:11px; font-weight:700; padding:3px 6px; border-radius:6px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">{{ $capStage }}</span>
-                                        @endif
+                        <div class="stack" style="gap:10px; margin-top:10px;">
+                            @foreach($dayItems as $k)
+                                @php
+                                    $srProg = $k->penerima_bantuan_id ? ($srProgressMap[(int) $k->penerima_bantuan_id] ?? null) : null;
+                                @endphp
+                                <article class="card" style="{{ $k->isBerjalan() ? 'border-color:var(--primary);' : '' }}">
+                                    <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px; flex-wrap:wrap;">
+                                        <div style="display:flex; flex-wrap:wrap; gap:6px;">
+                                            <span class="badge {{ $k->isSr() ? 'badge-primary' : 'badge-neutral' }}">{{ $k->jenisLabel() }}</span>
+                                            <span class="badge {{ $k->isBerjalan() ? 'badge-progres' : 'badge-selesai' }}">{{ $k->sesiLabel() }}</span>
+                                            @if($srProg)
+                                                <span class="badge {{ $srProg['percent'] >= 100 ? 'badge-selesai' : 'badge-progres' }}">SR {{ $srProg['completed_count'] }}/{{ $srProg['total'] }} ({{ $srProg['percent'] }}%)</span>
+                                            @endif
+                                            @if($k->isPipa())
+                                                @php
+                                                    $pipaStageCount = count($k->allTahap());
+                                                @endphp
+                                                <span class="badge {{ $pipaStageCount >= 3 ? 'badge-selesai' : 'badge-primary' }}">{{ $pipaStageCount }}/3 Tahap Pipa</span>
+                                            @endif
+                                            @foreach($k->allTahap() as $th)
+                                                <span class="badge badge-neutral">{{ $th }}</span>
+                                            @endforeach
+                                            @if($k->status_sr_hasil)
+                                                <span class="badge badge-{{ $k->status_sr_hasil }}">SR: {{ ucfirst($k->status_sr_hasil) }}</span>
+                                            @endif
+                                        </div>
+                                        <span class="muted" style="font-size:12px; font-weight:600;">{{ $k->tanggal->translatedFormat('d M Y') }}</span>
                                     </div>
-                                @endforeach
-                            </div>
-                        @else
-                            <div class="muted" style="font-size:12px;">Tidak ada foto dilampirkan.</div>
-                        @endif
 
-                        {{-- Tombol Aksi Resume / Tandai Selesai Hari Ini (Proteksi Lintas Hari agar HOK Hari Ini Tidak Hilang) --}}
-                        @if($k->isBerjalan() && $k->isToday())
-                            <div style="margin-top:12px; padding-top:10px; border-top:1px solid var(--surface-container-high); display:flex; gap:8px; flex-wrap:wrap;">
-                                <a href="{{ route('petugas.absensi.resume', $k) }}" class="btn btn-primary btn-sm" style="flex:1;">+ Lanjutkan Foto</a>
-                                <form method="POST" action="{{ route('petugas.absensi.selesai', $k) }}" onsubmit="return confirm('Tandai pekerjaan ini Selesai untuk Hari Ini?')" style="margin:0; flex:1;">
-                                    @csrf
-                                    <button type="submit" class="btn btn-success btn-sm btn-full">Selesai Hari Ini</button>
-                                </form>
-                            </div>
-                        @elseif($k->isBerjalan())
-                            <div style="margin-top:12px; padding-top:10px; border-top:1px solid var(--surface-container-high);">
-                                <div class="muted" style="font-size:12px; margin-bottom:8px;">
-                                    Sesi tanggal <strong>{{ $k->tanggal->translatedFormat('d M Y') }}</strong> belum ditutup. Tutup sesi lama ini &amp; buat sesi baru bila melanjutkan pekerjaan hari ini agar HOK hari ini ikut terhitung.
-                                </div>
-                                <div style="display:flex; gap:8px; flex-wrap:wrap;">
-                                    <form method="POST" action="{{ route('petugas.absensi.selesai', $k) }}" style="margin:0; flex:1;">
-                                        @csrf
-                                        <button type="submit" class="btn btn-success btn-sm btn-full">Tandai Selesai</button>
-                                    </form>
-                                    <a href="{{ route('petugas.absensi.create', $k->penerima_bantuan_id ? ['penerima_id' => $k->penerima_bantuan_id] : []) }}" class="btn btn-primary btn-sm" style="flex:1;">Mulai Sesi Hari Ini</a>
-                                </div>
-                            </div>
-                        @elseif($k->isToday())
-                            <div style="margin-top:10px; padding-top:8px; border-top:1px solid var(--surface-container-high); display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
-                                <span class="muted" style="font-size:12px;">
-                                    Ditutup hari ini{{ $k->selesai_at ? ' pukul ' . $k->selesai_at->format('H:i') . ' WIB' : '' }}
-                                </span>
-                                <form method="POST" action="{{ route('petugas.absensi.reopen', $k) }}" style="margin:0;">
-                                    @csrf
-                                    <button type="submit" class="btn btn-outlined btn-sm" style="min-height:36px; font-size:12px;">Buka Kembali / Tambah Foto</button>
-                                </form>
-                            </div>
-                        @endif
-                    </article>
+                                    <h2 style="margin:8px 0 2px; font-size:16px;">
+                                        @if($k->penerimaBantuan)
+                                            <a href="{{ route('petugas.penerima.show', $k->penerimaBantuan) }}" style="color:var(--on-surface);">
+                                                {{ $k->penerimaBantuan->nama }}
+                                            </a>
+                                        @else
+                                            Pemasangan Jalur Pipa {{ $k->panjang_pipa_meter ? '(' . number_format((float) $k->panjang_pipa_meter, 1, ',', '.') . ' meter)' : '' }}
+                                        @endif
+                                    </h2>
+
+                                    @if($k->lokasi_titik)
+                                        <div class="muted" style="font-size:13px;">Lokasi: {{ $k->lokasi_titik }}</div>
+                                    @endif
+
+                                    <p style="margin:8px 0; font-size:14px;">{{ $k->detail_kegiatan }}</p>
+
+                                    <div class="muted" style="font-size:12px; margin-bottom:10px;">
+                                        Petugas hadir ({{ $k->petugas->count() }}):
+                                        <strong>{{ $k->petugas->pluck('nama')->implode(', ') }}</strong>
+                                    </div>
+
+                                    @if($k->fotoKegiatan->isNotEmpty())
+                                        <div class="photo-grid">
+                                            @foreach($k->fotoKegiatan as $foto)
+                                                @php
+                                                    $capStage = $foto->tahap_pekerjaan ?: $k->tahap_pekerjaan;
+                                                    $capText = ($k->penerimaBantuan?->nama ?? $k->jenisLabel())
+                                                        . ($capStage ? ' - ' . $capStage : '')
+                                                        . ' (' . $k->tanggal->translatedFormat('d M Y') . ')';
+                                                @endphp
+                                                <button type="button" class="photo-thumb-card" style="padding:0; border:none; cursor:pointer;" data-lightbox-src="{{ $foto->url() }}" data-lightbox-caption="{{ $capText }}">
+                                                    <img src="{{ $foto->url() }}" alt="Foto dokumentasi" loading="lazy">
+                                                    @if($capStage)
+                                                        <span style="position:absolute; left:6px; bottom:6px; right:6px; background:rgba(15,23,42,0.82); color:#fff; font-size:11px; font-weight:700; padding:3px 6px; border-radius:6px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">{{ $capStage }}</span>
+                                                    @endif
+                                                </button>
+                                            @endforeach
+                                        </div>
+                                    @else
+                                        <div class="muted" style="font-size:12px;">Tidak ada foto dilampirkan.</div>
+                                    @endif
+
+                                    {{-- Tombol Aksi Resume / Tandai Selesai Hari Ini (Proteksi Lintas Hari agar HOK Hari Ini Tidak Hilang) --}}
+                                    @if($k->isBerjalan() && $k->isToday())
+                                        <div style="margin-top:12px; padding-top:10px; border-top:1px solid var(--surface-container-high); display:flex; gap:8px; flex-wrap:wrap;">
+                                            <a href="{{ route('petugas.absensi.resume', $k) }}" class="btn btn-primary btn-sm" style="flex:1;">+ Lanjutkan Foto</a>
+                                            <form method="POST" action="{{ route('petugas.absensi.selesai', $k) }}" onsubmit="return confirm('Tandai pekerjaan ini Selesai untuk Hari Ini?')" style="margin:0; flex:1;">
+                                                @csrf
+                                                <button type="submit" class="btn btn-success btn-sm btn-full">Selesai Hari Ini</button>
+                                            </form>
+                                        </div>
+                                    @elseif($k->isBerjalan())
+                                        <div style="margin-top:12px; padding-top:10px; border-top:1px solid var(--surface-container-high);">
+                                            <div class="muted" style="font-size:12px; margin-bottom:8px;">
+                                                Sesi tanggal <strong>{{ $k->tanggal->translatedFormat('d M Y') }}</strong> belum ditutup. Tutup sesi lama ini &amp; buat sesi baru bila melanjutkan pekerjaan hari ini agar HOK hari ini ikut terhitung.
+                                            </div>
+                                            <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                                                <form method="POST" action="{{ route('petugas.absensi.selesai', $k) }}" style="margin:0; flex:1;">
+                                                    @csrf
+                                                    <button type="submit" class="btn btn-success btn-sm btn-full">Tandai Selesai</button>
+                                                </form>
+                                                <a href="{{ route('petugas.absensi.create', $k->penerima_bantuan_id ? ['penerima_id' => $k->penerima_bantuan_id] : []) }}" class="btn btn-primary btn-sm" style="flex:1;">Mulai Sesi Hari Ini</a>
+                                            </div>
+                                        </div>
+                                    @elseif($k->isToday())
+                                        <div style="margin-top:10px; padding-top:8px; border-top:1px solid var(--surface-container-high); display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+                                            <span class="muted" style="font-size:12px;">
+                                                Ditutup hari ini{{ $k->selesai_at ? ' pukul ' . $k->selesai_at->format('H:i') . ' WIB' : '' }}
+                                            </span>
+                                            <form method="POST" action="{{ route('petugas.absensi.reopen', $k) }}" style="margin:0;">
+                                                @csrf
+                                                <button type="submit" class="btn btn-outlined btn-sm" style="min-height:36px; font-size:12px;">Buka Kembali / Tambah Foto</button>
+                                            </form>
+                                        </div>
+                                    @endif
+                                </article>
+                            @endforeach
+                        </div>
+                    </details>
                 @endforeach
             </div>
 

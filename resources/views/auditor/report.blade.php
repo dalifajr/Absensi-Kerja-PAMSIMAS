@@ -153,8 +153,11 @@
                     <input type="hidden" name="jenis" value="{{ $jenis }}">
                 @endif
                 <input type="search" name="q" value="{{ $search }}" class="form-control" placeholder="{{ $tab === 'penerima' ? 'Cari nama penerima manfaat...' : 'Cari penerima, lokasi, atau kegiatan...' }}" style="flex:1; min-width:170px;">
+                @if($tab === 'pekerjaan')
+                    <input type="date" name="tanggal" value="{{ $tanggal ?? '' }}" aria-label="Filter tanggal pekerjaan" class="form-control" style="width:auto; min-width:148px;">
+                @endif
                 <button type="submit" class="btn btn-primary btn-sm">Cari</button>
-                @if($search || $status || $jenis)
+                @if($search || $status || $jenis || ($tanggal ?? ''))
                     <a href="{{ route('auditor.report', ['token' => $shareLink->token, 'view' => 'pekerjaan', 'tab' => $tab]) }}" class="btn btn-outlined btn-sm">Reset</a>
                 @endif
             </form>
@@ -168,9 +171,9 @@
                 </div>
             @else
                 <div class="chip-row">
-                    <a href="{{ route('auditor.report', ['token' => $shareLink->token, 'view' => 'pekerjaan', 'tab' => 'pekerjaan', 'q' => $search]) }}" class="chip {{ $jenis === '' ? 'is-active' : '' }}">Semua Pekerjaan</a>
-                    <a href="{{ route('auditor.report', ['token' => $shareLink->token, 'view' => 'pekerjaan', 'tab' => 'pekerjaan', 'q' => $search, 'jenis' => 'sr']) }}" class="chip {{ $jenis === 'sr' ? 'is-active' : '' }}">Pemasangan SR</a>
-                    <a href="{{ route('auditor.report', ['token' => $shareLink->token, 'view' => 'pekerjaan', 'tab' => 'pekerjaan', 'q' => $search, 'jenis' => 'pipa']) }}" class="chip {{ $jenis === 'pipa' ? 'is-active' : '' }}">Jalur Pipa</a>
+                    <a href="{{ route('auditor.report', array_filter(['token' => $shareLink->token, 'view' => 'pekerjaan', 'tab' => 'pekerjaan', 'q' => $search, 'tanggal' => $tanggal ?? ''])) }}" class="chip {{ $jenis === '' ? 'is-active' : '' }}">Semua Pekerjaan</a>
+                    <a href="{{ route('auditor.report', array_filter(['token' => $shareLink->token, 'view' => 'pekerjaan', 'tab' => 'pekerjaan', 'q' => $search, 'tanggal' => $tanggal ?? '', 'jenis' => 'sr'])) }}" class="chip {{ $jenis === 'sr' ? 'is-active' : '' }}">Pemasangan SR</a>
+                    <a href="{{ route('auditor.report', array_filter(['token' => $shareLink->token, 'view' => 'pekerjaan', 'tab' => 'pekerjaan', 'q' => $search, 'tanggal' => $tanggal ?? '', 'jenis' => 'pipa'])) }}" class="chip {{ $jenis === 'pipa' ? 'is-active' : '' }}">Jalur Pipa</a>
                 </div>
             @endif
         </section>
@@ -232,66 +235,102 @@
             @if($pekerjaanList->isEmpty())
                 <div class="empty-state">Belum ada dokumentasi pekerjaan yang sesuai dengan filter ini.</div>
             @else
+                @php
+                    $groupedByDate = $pekerjaanList->getCollection()->groupBy(fn ($item) => $item->tanggal->toDateString());
+                @endphp
                 <div class="stack" style="gap:12px;">
-                    @foreach($pekerjaanList as $keg)
+                    @foreach($groupedByDate as $dateKey => $dayItems)
                         @php
-                            $displayMeter = null;
-                            if ($keg->isPipa() && $keg->panjang_pipa_meter !== null) {
-                                $displayMeter = $shareLink->include_excess_pipa
-                                    ? (float) $keg->panjang_pipa_meter
-                                    : (float) ($pipeCappedMeters[$keg->id] ?? $keg->panjang_pipa_meter);
-                            }
+                            $daySrCount = $dayItems->where('jenis_pekerjaan', \App\Models\AbsensiKegiatan::JENIS_SR)->count();
+                            $dayPipaCount = $dayItems->where('jenis_pekerjaan', \App\Models\AbsensiKegiatan::JENIS_PIPA)->count();
+                            $dayFotoCount = $dayItems->sum(fn ($x) => $x->fotoKegiatan->count());
+                            $dateHeading = \Carbon\Carbon::parse($dateKey)->translatedFormat('l, d M Y');
                         @endphp
-                        <article class="card">
-                            <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px; flex-wrap:wrap;">
-                                <div style="min-width:0; flex:1;">
-                                    <span class="badge {{ $keg->isSr() ? 'badge-primary' : 'badge-neutral' }}">{{ $keg->jenisLabel() }}</span>
-                                    @if($keg->penerimaBantuan)
-                                        <a href="{{ route('auditor.penerima.show', ['token' => $shareLink->token, 'penerima' => $keg->penerimaBantuan->id]) }}" style="font-weight:800; margin-left:6px;">
-                                            {{ $keg->penerimaBantuan->no_urut_pdf ? '#' . $keg->penerimaBantuan->no_urut_pdf . ' ' : '' }}{{ $keg->penerimaBantuan->nama }}
-                                        </a>
-                                    @elseif($displayMeter !== null)
-                                        <strong style="margin-left:6px;">{{ number_format($displayMeter, 1, ',', '.') }} m</strong>
+                        <details class="card-tonal" open style="padding:12px;">
+                            <summary style="cursor:pointer; list-style:none; display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; font-weight:800; font-size:14px;">
+                                <span>{{ $dateHeading }}</span>
+                                <span style="display:flex; gap:5px; flex-wrap:wrap; font-weight:700;">
+                                    @if($daySrCount > 0)
+                                        <span class="badge badge-primary">{{ $daySrCount }} SR</span>
                                     @endif
-                                </div>
-                                <span class="muted" style="font-size:12px; font-weight:700; flex-shrink:0;">{{ $keg->tanggal->translatedFormat('d M Y') }}</span>
+                                    @if($dayPipaCount > 0)
+                                        <span class="badge badge-neutral">{{ $dayPipaCount }} Pipa</span>
+                                    @endif
+                                    <span class="badge badge-selesai">{{ $dayFotoCount }} Foto</span>
+                                </span>
+                            </summary>
+
+                            <div class="stack" style="gap:10px; margin-top:10px;">
+                                @foreach($dayItems as $keg)
+                                    @php
+                                        $displayMeter = null;
+                                        if ($keg->isPipa() && $keg->panjang_pipa_meter !== null) {
+                                            $displayMeter = $shareLink->include_excess_pipa
+                                                ? (float) $keg->panjang_pipa_meter
+                                                : (float) ($pipeCappedMeters[$keg->id] ?? $keg->panjang_pipa_meter);
+                                        }
+                                        $srProg = $keg->penerima_bantuan_id
+                                            ? ($srProgressByPenerimaId[(int) $keg->penerima_bantuan_id] ?? null)
+                                            : null;
+                                    @endphp
+                                    <article class="card">
+                                        <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px; flex-wrap:wrap;">
+                                            <div style="min-width:0; flex:1;">
+                                                <span class="badge {{ $keg->isSr() ? 'badge-primary' : 'badge-neutral' }}">{{ $keg->jenisLabel() }}</span>
+                                                @if($srProg)
+                                                    <span class="badge {{ $srProg['percent'] >= 100 ? 'badge-selesai' : 'badge-progres' }}">SR {{ $srProg['completed_count'] }}/{{ $srProg['total'] }} ({{ $srProg['percent'] }}%)</span>
+                                                @endif
+                                                @if($keg->penerimaBantuan)
+                                                    <div style="margin-top:5px;">
+                                                        <a href="{{ route('auditor.penerima.show', ['token' => $shareLink->token, 'penerima' => $keg->penerimaBantuan->id]) }}" style="font-weight:800; font-size:15px;">
+                                                            {{ $keg->penerimaBantuan->no_urut_pdf ? '#' . $keg->penerimaBantuan->no_urut_pdf . ' ' : '' }}{{ $keg->penerimaBantuan->nama }}
+                                                        </a>
+                                                    </div>
+                                                @elseif($displayMeter !== null)
+                                                    <strong style="margin-left:6px;">{{ number_format($displayMeter, 1, ',', '.') }} m</strong>
+                                                @endif
+                                            </div>
+                                            <span class="muted" style="font-size:12px; font-weight:700; flex-shrink:0;">{{ $keg->tanggal->translatedFormat('d M Y') }}</span>
+                                        </div>
+
+                                        @if($keg->lokasi_titik)
+                                            <div class="muted" style="font-size:13px; margin-top:6px;">Lokasi: {{ $keg->lokasi_titik }}</div>
+                                        @endif
+
+                                        @if(count($keg->allTahap()) > 0)
+                                            <div style="display:flex; flex-wrap:wrap; gap:5px; margin-top:8px;">
+                                                @foreach($keg->allTahap() as $t)
+                                                    <span class="badge badge-selesai">{{ $t }}</span>
+                                                @endforeach
+                                            </div>
+                                        @endif
+
+                                        @if($keg->detail_kegiatan)
+                                            <p style="margin:8px 0 0; font-size:14px;">{{ $keg->detail_kegiatan }}</p>
+                                        @endif
+
+                                        @if($keg->fotoKegiatan->isNotEmpty())
+                                            <div class="photo-grid" style="margin-top:10px;">
+                                                @foreach($keg->fotoKegiatan as $foto)
+                                                    @php
+                                                        $fotoUrl = route('auditor.foto.show', ['token' => $shareLink->token, 'foto' => $foto->id]);
+                                                        $cap = ($foto->tahap_pekerjaan ? $foto->tahap_pekerjaan . ' — ' : '')
+                                                            . ($keg->penerimaBantuan?->nama ?? ($keg->lokasi_titik ?: $keg->jenisLabel()))
+                                                            . ' (' . $keg->tanggal->translatedFormat('d M Y') . ')';
+                                                    @endphp
+                                                    <button type="button" class="photo-thumb-card" style="padding:0; border:none; cursor:pointer;" data-lightbox-src="{{ $fotoUrl }}" data-lightbox-caption="{{ $cap }}">
+                                                        <img src="{{ $fotoUrl }}" alt="Dokumentasi {{ $foto->tahap_pekerjaan }}" loading="lazy">
+                                                        @if($foto->tahap_pekerjaan)
+                                                            <span class="photo-size-badge">{{ $foto->tahap_pekerjaan }}</span>
+                                                        @endif
+                                                    </button>
+                                                @endforeach
+                                            </div>
+                                        @endif
+                                    </article>
+                                @endforeach
                             </div>
-
-                            @if($keg->lokasi_titik)
-                                <div class="muted" style="font-size:13px; margin-top:6px;">Lokasi: {{ $keg->lokasi_titik }}</div>
-                            @endif
-
-                            @if(count($keg->allTahap()) > 0)
-                                <div style="display:flex; flex-wrap:wrap; gap:5px; margin-top:8px;">
-                                    @foreach($keg->allTahap() as $t)
-                                        <span class="badge badge-selesai">{{ $t }}</span>
-                                    @endforeach
-                                </div>
-                            @endif
-
-                            @if($keg->detail_kegiatan)
-                                <p style="margin:8px 0 0; font-size:14px;">{{ $keg->detail_kegiatan }}</p>
-                            @endif
-
-                            @if($keg->fotoKegiatan->isNotEmpty())
-                                <div class="photo-grid" style="margin-top:10px;">
-                                    @foreach($keg->fotoKegiatan as $foto)
-                                        @php
-                                            $fotoUrl = route('auditor.foto.show', ['token' => $shareLink->token, 'foto' => $foto->id]);
-                                            $cap = ($foto->tahap_pekerjaan ? $foto->tahap_pekerjaan . ' — ' : '')
-                                                . ($keg->penerimaBantuan?->nama ?? ($keg->lokasi_titik ?: $keg->jenisLabel()))
-                                                . ' (' . $keg->tanggal->translatedFormat('d M Y') . ')';
-                                        @endphp
-                                        <button type="button" class="photo-thumb-card" style="padding:0; border:none; cursor:pointer;" data-lightbox-src="{{ $fotoUrl }}" data-lightbox-caption="{{ $cap }}">
-                                            <img src="{{ $fotoUrl }}" alt="Dokumentasi {{ $foto->tahap_pekerjaan }}" loading="lazy">
-                                            @if($foto->tahap_pekerjaan)
-                                                <span class="photo-size-badge">{{ $foto->tahap_pekerjaan }}</span>
-                                            @endif
-                                        </button>
-                                    @endforeach
-                                </div>
-                            @endif
-                        </article>
+                        </details>
                     @endforeach
                 </div>
 

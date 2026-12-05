@@ -253,12 +253,21 @@ class AuditorShareAndWatermarkRepairTest extends TestCase
 
         $this->get("/audit/{$tokenInclude}/foto/{$pipa3Foto->id}")->assertOk();
 
-        // 7. Admin menonaktifkan (revoke) link pertama -> auditor langsung mendapat 404
+        // 7. Pastikan access_count link pertama tetap 1 meski auditor berpindah-pindah tab view=pekerjaan
         $this->actingAs($admin);
         $linkModel = AuditorShareLink::query()->where('token', $tokenDefault)->firstOrFail();
+        $this->assertSame(1, (int) $linkModel->access_count);
+
+        // Admin menonaktifkan (revoke) link pertama -> hilang dari daftar link aktif & auditor mendapat 404
         $this->postJson("/petugas/bagikan-auditor/{$linkModel->id}/nonaktifkan")
             ->assertOk()
             ->assertJsonPath('link.is_active', false);
+
+        $activeListTokens = collect($this->getJson('/petugas/bagikan-auditor')->assertOk()->json('links'))
+            ->pluck('token')
+            ->all();
+        $this->assertNotContains($tokenDefault, $activeListTokens);
+        $this->assertContains($tokenInclude, $activeListTokens);
 
         $this->post('/admin/logout')->assertRedirect('/petugas/login');
         $this->get("/audit/{$tokenDefault}")->assertNotFound()->assertSee('Tautan Laporan Tidak Tersedia');
@@ -397,5 +406,57 @@ class AuditorShareAndWatermarkRepairTest extends TestCase
         $this->assertSame($w, imagesx($repairedImg));
         $this->assertSame($h, imagesy($repairedImg));
         imagedestroy($repairedImg);
+    }
+
+    public function test_five_sr_points_in_one_day_group_cleanly_by_date_with_single_hok_and_date_filter(): void
+    {
+        Storage::fake('local');
+
+        $this->post('/petugas/login', ['pin' => '2026'])->assertRedirect('/');
+        $petugas = Petugas::query()->aktif()->orderBy('id')->firstOrFail();
+        $fivePenerima = PenerimaBantuan::query()->orderBy('no_urut_pdf')->limit(5)->get();
+        $workDate = '2026-11-29';
+
+        foreach ($fivePenerima as $idx => $p) {
+            $this->postJson('/petugas/absensi', [
+                'idempotency_key' => (string) Str::uuid(),
+                'tanggal' => $workDate,
+                'petugas_ids' => [$petugas->id],
+                'jenis_pekerjaan' => 'sr',
+                'penerima_bantuan_id' => $p->id,
+                'lokasi_titik' => 'Blok F Titik ' . ($idx + 1),
+                'photos' => [UploadedFile::fake()->image("sr5_{$idx}.jpg", 640, 480)],
+                'photo_stages' => ['Titik nol'],
+            ])->assertOk();
+        }
+
+        // HOK pekerja untuk 5 SR di tanggal yang sama tetap 1 HOK!
+        $rekap = app(\App\Services\ProjectMetricsService::class)->getHokRecap($workDate, $workDate);
+        $this->assertSame(1, $rekap['rows']->firstWhere('petugas.id', $petugas->id)['jumlah_hok']);
+
+        // Tab Pekerjaan Petugas mengelompokkan 5 SR pada tanggal yang sama + menampilkan progres SR & mendukung filter tanggal
+        $this->get("/petugas/daftar?tab=pekerjaan&tanggal={$workDate}")
+            ->assertOk()
+            ->assertSee('5 SR')
+            ->assertSee('5 Foto')
+            ->assertSee('SR 1/6 (17%)')
+            ->assertSee($fivePenerima[0]->nama)
+            ->assertSee($fivePenerima[4]->nama);
+
+        // Tab Foto Pekerjaan Auditor juga mengelompokkan 5 SR per tanggal & mendukung filter tanggal
+        $shareResp = $this->postJson('/petugas/bagikan-auditor', [
+            'label' => 'Uji 5 SR Harian',
+            'include_excess_pipa' => false,
+        ])->assertCreated();
+        $token = (string) $shareResp->json('link.token');
+
+        $this->post('/petugas/logout')->assertRedirect('/petugas/login');
+        $this->get("/audit/{$token}?view=pekerjaan&tab=pekerjaan&tanggal={$workDate}")
+            ->assertOk()
+            ->assertSee('5 SR')
+            ->assertSee('5 Foto')
+            ->assertSee('SR 1/6 (17%)')
+            ->assertSee($fivePenerima[0]->nama)
+            ->assertDontSee($petugas->nama);
     }
 }

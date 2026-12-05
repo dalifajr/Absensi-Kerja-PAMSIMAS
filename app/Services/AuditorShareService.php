@@ -164,7 +164,13 @@ class AuditorShareService
         $targetSr = max(1, $setting->effectiveTargetSr($totalPenerima));
         $totalStagesPerSr = count(AbsensiKegiatan::TAHAP_SR);
         $targetTahapSr = $targetSr * $totalStagesPerSr;
-        $totalTahapSrTercapai = $allPenerima->sum(fn (PenerimaBantuan $p) => $p->srProgress()['completed_count']);
+        $totalTahapSrTercapai = 0;
+        $srProgressByPenerimaId = [];
+        foreach ($allPenerima as $pItem) {
+            $prog = $pItem->srProgress();
+            $totalTahapSrTercapai += $prog['completed_count'];
+            $srProgressByPenerimaId[(int) $pItem->id] = $prog;
+        }
         $persenSr = min(100, round(($totalTahapSrTercapai / max(1, $targetTahapSr)) * 100, 1));
 
         // 2. Ringkasan Jalur Pipa (mengikuti opsi include_excess_pipa)
@@ -192,7 +198,7 @@ class AuditorShareService
 
         // 4. Navigasi 2 menu Auditor ('dashboard' | 'pekerjaan') & filter sub-tab
         $rawView = (string) $request->query('view', '');
-        $hasWorkFilter = $request->hasAny(['tab', 'q', 'status', 'jenis', 'penerima_page', 'pekerjaan_page']);
+        $hasWorkFilter = $request->hasAny(['tab', 'q', 'status', 'jenis', 'tanggal', 'penerima_page', 'pekerjaan_page']);
         $view = in_array($rawView, ['dashboard', 'pekerjaan'], true)
             ? $rawView
             : ($hasWorkFilter ? 'pekerjaan' : 'dashboard');
@@ -203,6 +209,9 @@ class AuditorShareService
         $search = trim((string) $request->query('q', ''));
         $status = (string) $request->query('status', '');
         $jenis = (string) $request->query('jenis', '');
+        $tanggal = preg_match('/^\d{4}-\d{2}-\d{2}$/', (string) $request->query('tanggal', ''))
+            ? (string) $request->query('tanggal')
+            : '';
 
         $penerimaQuery = PenerimaBantuan::query()
             ->with([
@@ -236,6 +245,10 @@ class AuditorShareService
             $pekerjaanQuery->where('jenis_pekerjaan', $jenis);
         }
 
+        if ($tanggal !== '') {
+            $pekerjaanQuery->whereDate('tanggal', $tanggal);
+        }
+
         if ($search !== '') {
             $pekerjaanQuery->where(function ($q) use ($search) {
                 $q->where('detail_kegiatan', 'like', "%{$search}%")
@@ -267,11 +280,13 @@ class AuditorShareService
                 'total_foto' => $totalFotoAllowed,
             ],
             'pipeCappedMeters' => $pipeClass['session_capped_meters'],
+            'srProgressByPenerimaId' => $srProgressByPenerimaId,
             'view' => $view,
             'tab' => $tab,
             'search' => $search,
             'status' => $status,
             'jenis' => $jenis,
+            'tanggal' => $tanggal,
             'penerimaList' => $penerimaList,
             'pekerjaanList' => $pekerjaanList,
         ];

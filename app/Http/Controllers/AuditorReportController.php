@@ -26,8 +26,8 @@ class AuditorReportController extends Controller
             ], 404);
         }
 
-        // Hitung kunjungan unik sederhana hanya saat membuka halaman awal (bukan tiap ganti halaman/filter)
-        if (! $request->hasAny(['penerima_page', 'pekerjaan_page', 'q', 'status', 'jenis'])) {
+        // Hitung kunjungan awal hanya saat membuka tautan utama (bukan saat berpindah menu/tab/halaman/filter)
+        if (! $request->hasAny(['view', 'tab', 'penerima_page', 'pekerjaan_page', 'q', 'status', 'jenis', 'tanggal'])) {
             $link->increment('access_count');
             $link->forceFill(['last_accessed_at' => now()])->saveQuietly();
         }

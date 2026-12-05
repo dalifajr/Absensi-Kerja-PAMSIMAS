@@ -89,8 +89,8 @@ class PdfMergerService
 
         ksort($allObjects);
 
-        // Serialisasi ke PDF 1.7 dengan tabel xref offset byte yang presisi
-        $out = "%PDF-1.7\n";
+        // Serialisasi ke PDF 1.7 dengan 4-byte penanda biner standar + tabel xref offset byte yang presisi
+        $out = "%PDF-1.7\n%\xE2\xE3\xCF\xD3\n";
         $xrefOffsets = [];
         $maxObjId = $masterPagesId;
 
@@ -248,20 +248,13 @@ class PdfMergerService
      */
     private function shiftReferencesOutsideStream(string $body, int $offset): string
     {
-        $streamPos = strpos($body, "\nstream\n");
-        if ($streamPos === false) {
-            $streamPos = strpos($body, "\r\nstream\r\n");
-        }
-        if ($streamPos === false) {
-            $streamPos = strpos($body, "\nstream\r\n");
-        }
-
         $shiftFn = static fn (array $m): string => ((int) $m[1] + $offset) . ' 0 R';
 
-        if ($streamPos === false) {
+        if (! preg_match('/(?:>>|\r?\n)\s*stream\r?\n/', $body, $streamMatch, PREG_OFFSET_CAPTURE)) {
             return preg_replace_callback('/\b(\d+)\s+0\s+R\b/', $shiftFn, $body) ?? $body;
         }
 
+        $streamPos = (int) $streamMatch[0][1];
         $dictPart = substr($body, 0, $streamPos);
         $streamAndAfter = substr($body, $streamPos);
 

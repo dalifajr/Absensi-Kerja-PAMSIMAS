@@ -15,7 +15,7 @@ class AuditorShareController extends Controller
     {
         $pipeClass = $shareService->classifyPipeSessions();
         $links = AuditorShareLink::query()
-            ->orderByDesc('is_active')
+            ->active()
             ->orderByDesc('id')
             ->limit(15)
             ->get()

@@ -135,6 +135,7 @@
 
         let currentPct = 8;
         let elapsedSec = 0;
+        const startedAt = Date.now();
         setProgress(currentPct, 'Memproses di server (0 dtk)...');
         modal.style.display = 'flex';
 
@@ -204,17 +205,22 @@
             iconEl.textContent = '✓';
             barEl.className = 'progress-fill is-success';
             setProgress(100, `Selesai (${fmtBytes(blob.size)})`);
-            titleEl.textContent = 'File Berhasil Diunduh';
-            descEl.textContent = `File "${filename}" sudah disiapkan dan diunduh ke perangkat Anda.`;
+            titleEl.textContent = 'File Berhasil Disiapkan';
+            const tookMs = Date.now() - startedAt;
+            descEl.textContent = tookMs >= 2500
+                ? `File "${filename}" siap diunduh. Jika unduhan belum muncul otomatis, tekan "Unduh Lagi".`
+                : `File "${filename}" sudah disiapkan dan diunduh ke perangkat Anda.`;
             cancelBtn.style.display = 'none';
             againBtn.style.display = 'inline-flex';
             closeBtn.style.display = 'inline-flex';
 
-            autoCloseTimer = setTimeout(() => {
-                if (modal.style.display === 'flex' && !activeController) {
-                    modal.style.display = 'none';
-                }
-            }, 2600);
+            if (tookMs < 2500) {
+                autoCloseTimer = setTimeout(() => {
+                    if (modal.style.display === 'flex' && !activeController) {
+                        modal.style.display = 'none';
+                    }
+                }, 2600);
+            }
         } catch (err) {
             clearTimers();
             activeController = null;
