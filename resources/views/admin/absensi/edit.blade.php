@@ -127,5 +127,18 @@
             <a href="{{ route('admin.absensi.index') }}" class="btn btn-outlined">Batal</a>
         </div>
     </form>
+
+    @if($absensi->fotoKegiatan->isNotEmpty())
+        <section class="card-tonal" style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap;">
+            <div style="font-size:13px;">
+                <strong>Perbarui Watermark Foto Laporan Ini</strong>
+                <div class="muted" style="font-size:12px;">Jika Anda baru saja memperbaiki alamat atau tahap foto, klik tombol ini untuk menerapkan ulang watermark bersih pada {{ $absensi->fotoKegiatan->count() }} foto laporan ini.</div>
+            </div>
+            <form method="POST" action="{{ route('admin.absensi.repair-watermarks', $absensi) }}" onsubmit="return confirm('Terapkan ulang watermark bersih pada seluruh foto laporan ini?')" style="margin:0;">
+                @csrf
+                <button type="submit" class="btn btn-tonal btn-sm">Terapkan Ulang Watermark</button>
+            </form>
+        </section>
+    @endif
 </div>
 @endsection

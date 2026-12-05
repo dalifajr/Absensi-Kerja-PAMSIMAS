@@ -159,8 +159,9 @@ class AbsensiAndHokWorkflowTest extends TestCase
         $this->assertGreaterThan(0, $metrics['kecepatan_sr_persen_per_hari']);
         $this->assertNotNull($metrics['proyeksi_tanggal_selesai']);
 
-        // Setelah logout PIN, tamu publik TIDAK boleh mengakses foto /media/{path}
-        $this->post('/petugas/logout')->assertRedirect('/');
+        // Setelah logout PIN, tamu publik TIDAK boleh mengakses foto /media/{path} maupun dashboard /
+        $this->post('/petugas/logout')->assertRedirect('/petugas/login');
+        $this->get('/')->assertRedirect('/petugas/login');
         $this->get($foto->url())->assertRedirect('/petugas/login');
     }
 

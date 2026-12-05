@@ -67,7 +67,7 @@ class AdminAuthController extends Controller
         $request->session()->regenerateToken();
 
         return redirect()
-            ->route('home')
+            ->route('petugas.login')
             ->with('success', 'Anda telah keluar dari Panel Admin.');
     }
 }

@@ -103,17 +103,28 @@
                 bodyLines.push(...wrapLines(ctx, `Penerima: ${meta.namaPenerima}`, maxTextWidth));
             }
 
+            const stripAdminPrefix = (s) => String(s || '').trim().replace(/^(?:desa|kelurahan|kel\.?|kecamatan|kec\.?|kabupaten|kab\.?)\s+/i, '').trim();
+            const desaClean = stripAdminPrefix(meta.desaDefault || 'Tanjung Makmur');
+            const kecClean = stripAdminPrefix(meta.kecamatanDefault || 'Sinar Peninjauan');
+
             const dedupeParts = (raw) => {
-                const seen = new Set();
+                const seen = new Map();
                 const out = [];
                 String(raw || '').split(',').forEach((seg) => {
-                    const clean = seg.trim();
+                    let clean = seg.trim();
                     if (!clean) return;
-                    const key = clean.toLowerCase();
-                    if (!seen.has(key)) {
-                        seen.add(key);
-                        out.push(clean);
+                    // Koreksi otomatis desa tetangga salah deteksi OSM (Marga Mulya -> Desa Tanjung Makmur)
+                    clean = clean.replace(/\b(?:desa\s+)?marga\s*mulya\b/gi, `Desa ${desaClean}`);
+                    const core = stripAdminPrefix(clean).toLowerCase() || clean.toLowerCase();
+                    if (seen.has(core)) {
+                        const idx = seen.get(core);
+                        if ((core === desaClean.toLowerCase() || core === kecClean.toLowerCase()) && clean.length > out[idx].length) {
+                            out[idx] = clean;
+                        }
+                        return;
                     }
+                    seen.set(core, out.length);
+                    out.push(clean);
                 });
                 return out.join(', ');
             };

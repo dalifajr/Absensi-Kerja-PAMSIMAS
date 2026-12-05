@@ -8,6 +8,7 @@ use App\Models\AbsensiPetugas;
 use App\Models\FotoKegiatan;
 use App\Models\PenerimaBantuan;
 use App\Models\ProjectSetting;
+use App\Services\PhotoWatermarkRepairService;
 use App\Services\ProjectMetricsService;
 use Carbon\Carbon;
 use Illuminate\Http\RedirectResponse;
@@ -20,7 +21,7 @@ use Illuminate\View\View;
 
 class ProjectSettingController extends Controller
 {
-    public function edit(ProjectMetricsService $metricsService): View
+    public function edit(ProjectMetricsService $metricsService, PhotoWatermarkRepairService $watermarkRepairService): View
     {
         $setting = ProjectSetting::current();
 
@@ -29,6 +30,7 @@ class ProjectSettingController extends Controller
             'currentPin' => $setting->getPetugasPin(),
             'totalPenerimaAktif' => PenerimaBantuan::query()->count(),
             'hokBudget' => $metricsService->getHokBudgetSummary(),
+            'watermarkInspect' => $watermarkRepairService->inspect($setting),
         ]);
     }
 
@@ -169,6 +171,31 @@ class ProjectSettingController extends Controller
         return redirect()
             ->route('admin.pengaturan.edit')
             ->with('success', 'Kata sandi akun Admin berhasil diperbarui.');
+    }
+
+    public function repairWatermarks(Request $request, PhotoWatermarkRepairService $repairService): RedirectResponse
+    {
+        $validated = $request->validate([
+            'scope' => ['required', 'in:affected,all'],
+        ]);
+
+        @set_time_limit(300);
+        $res = $repairService->repairBatch($validated['scope'], false);
+
+        $msg = sprintf(
+            'Perbaikan lokasi & watermark selesai: %d data absensi & %d data penerima dibersihkan, %d dari %d foto diperbarui watermark-nya (backup foto lama tersimpan otomatis).',
+            $res['db_absensi_updated'],
+            $res['db_penerima_updated'],
+            $res['photos_repaired'],
+            $res['photos_scanned']
+        );
+
+        $redirect = redirect()->route('admin.pengaturan.edit')->with('success', $msg);
+        if ($res['photos_failed'] > 0) {
+            $redirect->with('warning', "{$res['photos_failed']} foto gagal diproses: " . implode(' | ', array_slice($res['errors'], 0, 3)));
+        }
+
+        return $redirect;
     }
 
     public function resetAllPekerjaan(Request $request): RedirectResponse

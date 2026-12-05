@@ -43,7 +43,7 @@
         <a href="{{ route('admin.absensi.index') }}" class="sidebar-link {{ request()->routeIs('admin.absensi.*') ? 'is-active' : '' }}">Moderasi Absensi</a>
         <a href="{{ route('admin.pengaturan.edit') }}" class="sidebar-link {{ request()->routeIs('admin.pengaturan.*') ? 'is-active' : '' }}">Pengaturan &amp; PIN</a>
         <hr style="width:100%; border:none; border-top:1px solid var(--outline-variant); margin:8px 0;">
-        <a href="{{ route('home') }}" class="sidebar-link">Lihat Dashboard Publik</a>
+        <a href="{{ route('home') }}" class="sidebar-link">Lihat Beranda Proyek</a>
         <a href="{{ route('petugas.daftar') }}" class="sidebar-link">Portal Petugas</a>
     </aside>
 
@@ -108,7 +108,7 @@
             <a href="{{ route('admin.absensi.index') }}" class="btn btn-tonal btn-full" style="justify-content:flex-start;">Moderasi Log Absensi &amp; Foto</a>
             <a href="{{ route('admin.pengaturan.edit') }}" class="btn btn-tonal btn-full" style="justify-content:flex-start;">Pengaturan Target, HOK &amp; PIN 4 Digit</a>
             <a href="{{ route('petugas.daftar') }}" class="btn btn-outlined btn-full" style="justify-content:flex-start;">Buka Portal Petugas</a>
-            <a href="{{ route('home') }}" class="btn btn-outlined btn-full" style="justify-content:flex-start;">Lihat Dashboard Publik</a>
+            <a href="{{ route('home') }}" class="btn btn-outlined btn-full" style="justify-content:flex-start;">Lihat Beranda Proyek</a>
         </div>
     </div>
 </div>

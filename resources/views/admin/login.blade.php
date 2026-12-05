@@ -50,7 +50,7 @@
         </form>
 
         <div style="margin-top: 16px; text-align: center;">
-            <a href="{{ route('home') }}" style="font-size:14px; font-weight:600;">Kembali ke Dashboard Publik</a>
+            <a href="{{ route('petugas.login') }}" style="font-size:14px; font-weight:600;">Masuk sebagai Petugas (PIN 4 Digit)</a>
         </div>
     </section>
 </div>

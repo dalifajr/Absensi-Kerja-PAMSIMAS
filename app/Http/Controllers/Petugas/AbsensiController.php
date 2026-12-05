@@ -8,6 +8,7 @@ use App\Models\FotoKegiatan;
 use App\Models\PenerimaBantuan;
 use App\Models\Petugas;
 use App\Models\ProjectSetting;
+use App\Services\LocationNormalizerService;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -655,21 +656,7 @@ class AbsensiController extends Controller
 
     private function dedupeLokasi(string $raw): string
     {
-        $seen = [];
-        $out = [];
-        foreach (explode(',', $raw) as $seg) {
-            $clean = trim($seg);
-            if ($clean === '') {
-                continue;
-            }
-            $key = mb_strtolower($clean);
-            if (! isset($seen[$key])) {
-                $seen[$key] = true;
-                $out[] = $clean;
-            }
-        }
-
-        return implode(', ', $out);
+        return app(LocationNormalizerService::class)->normalizeAddress($raw);
     }
 
     private function respondSuccess(

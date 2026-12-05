@@ -1,4 +1,14 @@
-lakukan kritik dan saran untuk mengetahui celah alur, fitur, dan perbaikan yang bisa dilakukan terutama pada absen dan pekerjaan.
+saya ingin agar laporan pekerjaan dapat dibagikan kepada auditor. logika fungsinya:
+
+ganti halaman awal aplikasi dengan halaman login(pin) dan jnagan memunculkan informasi dashboard terlebih dahulu sebelum melakukan login.
+
+kemudian, fitur bagi dokumentasi dapat dilakukan oleh admin dan petugas absen. dengan ketentuan, dokumen yang dapat dibagikan adalah dokumen pekerjaan saja, tidak dengan rekap absen dan sesiapa yang hadir didalam kegiatan pekerjaan. dan sesi dokumentasi pekerjaan pipa yang melebihi target dari pekerjaan, tidak usah ikut dibagikan karena bukan kewajiban untuk melapor. namun petugas dan admin diberi opsi untuk ikut membagikan atau tidak.
+
+informasi yang dibagikan ke auditor adalah, seperti diatas namun dengan pengecualian yang sudah disebutkan tadi.
+
+output hasil sharing adalah popup link yang dapat dibuka oleh auditor dengan mengecualikan menu, fitur dan informasi yang tidak perlu diketahui.
+
+saya ingin kamu perbaiki pendeteksian nama desa pada gps, karena sering kali terdeteksi pekerjaan berlokasi di desa Marga Mulya. padahal proyek ini untuk desa Tanjung Makmur. saya ingin kamu perbaiki itu, dan bagaimana pada foto yang sudah terlanjur saya upload dan sudah memiliki watermark? saya ingin itu juga diperbaiki.
 
 BACA!!! CATATAN UNTUK KAMU:
 - selalu memberikan /plan ke saya untuk saya review terlebih dahulu.

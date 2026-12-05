@@ -8,7 +8,9 @@ use App\Http\Controllers\Admin\PenerimaBantuanController;
 use App\Http\Controllers\Admin\PetugasController;
 use App\Http\Controllers\Admin\ProjectSettingController;
 use App\Http\Controllers\Admin\RekapHokController;
+use App\Http\Controllers\AuditorReportController;
 use App\Http\Controllers\Petugas\AbsensiController;
+use App\Http\Controllers\Petugas\AuditorShareController;
 use App\Http\Controllers\Petugas\GeocodeController;
 use App\Http\Controllers\Petugas\PekerjaanPenerimaController;
 use App\Http\Controllers\Petugas\RekapPetugasController;
@@ -17,8 +19,18 @@ use App\Http\Controllers\PublicDashboardController;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Storage;
 
-// Halaman Awal Publik: Dashboard Ringkasan Informatif Saja
-Route::get('/', [PublicDashboardController::class, 'index'])->name('home');
+// Halaman Awal Aplikasi: Wajib Login PIN Petugas (atau Login Admin) sebelum menampilkan Dashboard
+Route::get('/', [PublicDashboardController::class, 'index'])
+    ->middleware('petugas.pin')
+    ->name('home');
+
+// Laporan Khusus Auditor via Tautan Bertoken (Terisolasi: Hanya Pekerjaan & Foto, Tanpa Absen/Petugas/HOK)
+Route::prefix('audit/{token}')->name('auditor.')->group(function () {
+    Route::get('/', [AuditorReportController::class, 'show'])->name('report');
+    Route::get('/penerima/{penerima}', [AuditorReportController::class, 'showPenerima'])->name('penerima.show');
+    Route::get('/foto/{foto}', [AuditorReportController::class, 'showFoto'])->name('foto.show');
+    Route::get('/pdf-progres-sr', [AuditorReportController::class, 'exportSrPdf'])->name('pdf-sr');
+});
 
 // Penyajian foto dokumentasi terproteksi PIN Petugas / Login Admin (disimpan di disk private)
 Route::get('/media/{path}', function (string $path) {
@@ -60,6 +72,11 @@ Route::prefix('petugas')->name('petugas.')->group(function () {
         // Rekap Absensi (HOK Petugas) + PDF
         Route::get('/rekap', [RekapPetugasController::class, 'index'])->name('rekap');
         Route::get('/rekap/pdf', [RekapPetugasController::class, 'exportPdf'])->name('rekap.pdf');
+
+        // Bagikan Dokumentasi Pekerjaan ke Auditor (Dapat diakses Petugas PIN & Admin)
+        Route::get('/bagikan-auditor', [AuditorShareController::class, 'index'])->name('auditor-share.index');
+        Route::post('/bagikan-auditor', [AuditorShareController::class, 'store'])->name('auditor-share.store');
+        Route::post('/bagikan-auditor/{shareLink}/nonaktifkan', [AuditorShareController::class, 'revoke'])->name('auditor-share.revoke');
     });
 });
 
@@ -96,6 +113,7 @@ Route::prefix('admin')->name('admin.')->group(function () {
         Route::put('/pengaturan', [ProjectSettingController::class, 'update'])->name('pengaturan.update');
         Route::post('/pengaturan/pin', [ProjectSettingController::class, 'updatePin'])->name('pengaturan.pin');
         Route::post('/pengaturan/password', [ProjectSettingController::class, 'updateAdminPassword'])->name('pengaturan.password');
+        Route::post('/pengaturan/perbaiki-watermark', [ProjectSettingController::class, 'repairWatermarks'])->name('pengaturan.repair-watermarks');
         Route::post('/pengaturan/reset-pekerjaan', [ProjectSettingController::class, 'resetAllPekerjaan'])->name('pengaturan.reset-pekerjaan');
 
         // Rekap HOK & Estimasi Pembayaran Upah (PDF)
@@ -110,6 +128,7 @@ Route::prefix('admin')->name('admin.')->group(function () {
         Route::post('/absensi/tutup-sesi-lama', [AbsensiModerationController::class, 'closeStaleSessions'])->name('absensi.close-stale');
         Route::get('/absensi/{absensi}/edit', [AbsensiModerationController::class, 'edit'])->name('absensi.edit');
         Route::put('/absensi/{absensi}', [AbsensiModerationController::class, 'update'])->name('absensi.update');
+        Route::post('/absensi/{absensi}/perbaiki-watermark', [AbsensiModerationController::class, 'repairWatermarks'])->name('absensi.repair-watermarks');
         Route::delete('/absensi/{absensi}', [AbsensiModerationController::class, 'destroy'])->name('absensi.destroy');
         Route::delete('/foto/{foto}', [AbsensiModerationController::class, 'destroyFoto'])->name('foto.destroy');
     });

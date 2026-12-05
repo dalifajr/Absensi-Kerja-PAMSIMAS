@@ -4,6 +4,14 @@
 
 @section('content')
 <div class="stack">
+    <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+        <div>
+            <h1 class="page-title" style="margin:0;">Ringkasan Progres Proyek</h1>
+            <p class="page-subtitle" style="margin-top:2px;">{{ $metrics['setting']->nama_proyek }}</p>
+        </div>
+        <button type="button" data-open-auditor-share class="btn btn-tonal btn-sm">Bagikan ke Auditor</button>
+    </div>
+
     {{-- Progress Utama Sambungan Rumah (SR) --}}
     <section class="card">
         <div style="display:flex; justify-content:space-between; align-items:baseline; gap:8px; margin-bottom:4px;">
@@ -173,8 +181,10 @@
         <p class="muted" style="font-size:13px; margin:12px 0 0;">
             Pembaruan terakhir:
             <strong>{{ $metrics['terakhir_update'] ? $metrics['terakhir_update']->translatedFormat('d M Y, H:i') . ' WIB' : 'Belum ada laporan masuk' }}</strong>.
-            Untuk mencatat absensi, melihat daftar penerima manfaat, atau foto kegiatan, silakan masuk menggunakan PIN Petugas.
+            Gunakan tombol <strong>Bagikan ke Auditor</strong> di atas untuk membuat tautan laporan pekerjaan saja (tanpa absensi &amp; HOK).
         </p>
     </section>
 </div>
+
+@include('components.auditor-share-modal')
 @endsection

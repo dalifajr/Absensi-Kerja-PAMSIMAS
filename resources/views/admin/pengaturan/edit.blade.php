@@ -247,6 +247,49 @@
     </section>
 
     {{-- Zona Berbahaya: Reset Seluruh Pekerjaan --}}
+    {{-- Kartu Perbaikan Nama Desa GPS & Watermark Foto Lama --}}
+    <section class="card" style="border-color:#93c5fd;">
+        <h2 class="section-title" style="color:var(--primary);">Perbaikan Nama Desa GPS &amp; Watermark Foto Lama</h2>
+        <p style="font-size:13px; margin:0 0 12px; color:var(--on-surface);">
+            Jika sebelumnya GPS sempat salah mendeteksi desa tetangga (<strong>Marga Mulya</strong>) padahal lokasi proyek berada di <strong>Desa {{ $setting->desa_default }}</strong>,
+            alat ini membersihkan alamat di database sekaligus menggambar ulang panel watermark pada foto yang sudah terlanjur diupload (foto asli sebelumnya otomatis di-backup di server).
+        </p>
+
+        <div class="grid-stats" style="margin-bottom:14px;">
+            <div class="card-tonal">
+                <div class="stat-label">Log "Marga Mulya"</div>
+                <div style="font-size:1.25rem; font-weight:800;">{{ $watermarkInspect['absensi_marga_mulya'] ?? 0 }}</div>
+                <div class="muted" style="font-size:11px;">Catatan absensi</div>
+            </div>
+            <div class="card-tonal">
+                <div class="stat-label">Penerima "Marga Mulya"</div>
+                <div style="font-size:1.25rem; font-weight:800;">{{ $watermarkInspect['penerima_marga_mulya'] ?? 0 }}</div>
+                <div class="muted" style="font-size:11px;">Data penerima SR</div>
+            </div>
+            <div class="card-tonal">
+                <div class="stat-label">Foto Terdampak / GPS</div>
+                <div style="font-size:1.25rem; font-weight:800; color:var(--primary);">{{ $watermarkInspect['photos_affected'] ?? 0 }}</div>
+                <div class="muted" style="font-size:11px;">Dari {{ $watermarkInspect['photos_total'] ?? 0 }} total foto</div>
+            </div>
+        </div>
+
+        <div style="display:flex; gap:10px; flex-wrap:wrap;">
+            <form method="POST" action="{{ route('admin.pengaturan.repair-watermarks') }}" onsubmit="return confirm('Bersihkan Marga Mulya di database dan perbaiki watermark pada foto terdampak/ber-GPS? Backup foto asli akan dibuat otomatis.')" style="margin:0;">
+                @csrf
+                <input type="hidden" name="scope" value="affected">
+                <button type="submit" class="btn btn-primary btn-sm">Perbaiki Data &amp; Foto Terdampak ({{ $watermarkInspect['photos_affected'] ?? 0 }})</button>
+            </form>
+            <form method="POST" action="{{ route('admin.pengaturan.repair-watermarks') }}" onsubmit="return confirm('Terapkan ulang watermark bersih (Desa {{ $setting->desa_default }}) ke SELURUH {{ $watermarkInspect['photos_total'] ?? 0 }} foto lama? Backup foto asli akan dibuat otomatis.')" style="margin:0;">
+                @csrf
+                <input type="hidden" name="scope" value="all">
+                <button type="submit" class="btn btn-outlined btn-sm">Perbarui Semua Foto ({{ $watermarkInspect['photos_total'] ?? 0 }})</button>
+            </form>
+        </div>
+        <p class="form-help" style="margin-top:8px;">
+            Untuk jumlah foto sangat banyak (ratusan foto), Admin juga dapat menjalankan perintah CLI di VPS: <code>php artisan hamp:repair-watermarks --scope=all</code>.
+        </p>
+    </section>
+
     <section class="card" style="border-color:var(--error); background:#fff8f8;">
         <h2 class="section-title" style="color:var(--error);">Zona Berbahaya: Reset Seluruh Pekerjaan</h2>
         <p style="font-size:14px; margin:0 0 12px; color:var(--on-surface);">

@@ -726,12 +726,21 @@
             const data = await resp.json().catch(() => ({}));
             if (resp.ok && data.ok && data.address) {
                 gpsAddress = data.address;
-                statusEl.innerHTML = `<strong>GPS &amp; Alamat Aktif:</strong> ${escapeHtml(gpsAddress)} <span class="muted">(${lat.toFixed(5)}, ${lng.toFixed(5)})</span>`;
+                const correctedNote = data.village_corrected
+                    ? ` <span class="badge badge-selesai" style="font-size:11px; margin-left:4px;">Desa otomatis ke ${escapeHtml(DESA_DEFAULT)}</span>`
+                    : '';
+                statusEl.innerHTML = `<strong>GPS &amp; Alamat Aktif:</strong> ${escapeHtml(gpsAddress)} <span class="muted">(${lat.toFixed(5)}, ${lng.toFixed(5)})</span>${correctedNote}`;
                 const outWarn = document.getElementById('gpsOutsideWarning');
+                const lowerAddr = gpsAddress.toLowerCase();
+                const inProjectArea = typeof data.in_project_area === 'boolean'
+                    ? data.in_project_area
+                    : (lowerAddr.includes((DESA_DEFAULT || '').toLowerCase()) || lowerAddr.includes((KEC_DEFAULT || '').toLowerCase()));
                 if (outWarn) {
-                    const lowerAddr = gpsAddress.toLowerCase();
-                    const inProjectArea = lowerAddr.includes((DESA_DEFAULT || '').toLowerCase()) || lowerAddr.includes((KEC_DEFAULT || '').toLowerCase());
                     outWarn.style.display = inProjectArea ? 'none' : 'block';
+                }
+                const gpsCb = document.getElementById('useGpsWatermarkCb');
+                if (gpsCb && !inProjectArea) {
+                    gpsCb.checked = false;
                 }
                 updateWatermarkPreviewInfo();
                 renderPhotoPreviews();
@@ -779,16 +788,25 @@
     }
 
     function dedupeAddress(raw) {
-        const seen = new Set();
+        const stripPref = (s) => String(s || '').trim().replace(/^(?:desa|kelurahan|kel\.?|kecamatan|kec\.?|kabupaten|kab\.?)\s+/i, '').trim();
+        const desaClean = stripPref(DESA_DEFAULT || 'Tanjung Makmur');
+        const kecClean = stripPref(KEC_DEFAULT || 'Sinar Peninjauan');
+        const seen = new Map();
         const out = [];
         String(raw || '').split(',').forEach((part) => {
-            const trimmed = part.trim();
+            let trimmed = part.trim();
             if (!trimmed) return;
-            const key = trimmed.toLowerCase();
-            if (!seen.has(key)) {
-                seen.add(key);
-                out.push(trimmed);
+            trimmed = trimmed.replace(/\b(?:desa\s+)?marga\s*mulya\b/gi, `Desa ${desaClean}`);
+            const core = stripPref(trimmed).toLowerCase() || trimmed.toLowerCase();
+            if (seen.has(core)) {
+                const idx = seen.get(core);
+                if ((core === desaClean.toLowerCase() || core === kecClean.toLowerCase()) && trimmed.length > out[idx].length) {
+                    out[idx] = trimmed;
+                }
+                return;
             }
+            seen.set(core, out.length);
+            out.push(trimmed);
         });
         return out.join(', ');
     }

@@ -99,10 +99,11 @@
         <h2 class="section-title">Aksi Cepat</h2>
         <div class="grid-2">
             <a href="{{ route('admin.rekap-hok.index') }}" class="btn btn-primary btn-full">Lihat Rekap HOK &amp; PDF</a>
+            <button type="button" data-open-auditor-share class="btn btn-tonal btn-full">Bagikan Laporan ke Auditor</button>
             <a href="{{ route('admin.ekspor-pekerjaan') }}" class="btn btn-tonal btn-full">Ekspor Semua Pekerjaan &amp; Foto (ZIP)</a>
             <a href="{{ route('admin.pengaturan.edit') }}" class="btn btn-outlined btn-full">Atur PIN 4 Digit &amp; Tarif HOK</a>
             <a href="{{ route('admin.petugas.index') }}" class="btn btn-outlined btn-full">Kelola Petugas ({{ $metrics['total_petugas_aktif'] }} Aktif)</a>
-            <a href="{{ route('admin.penerima.import') }}" class="btn btn-outlined btn-full" style="grid-column: 1 / -1;">Import Penerima dari File PDF</a>
+            <a href="{{ route('admin.penerima.import') }}" class="btn btn-outlined btn-full">Import Penerima dari File PDF</a>
         </div>
     </section>
 
@@ -164,4 +165,6 @@
         @endif
     </section>
 </div>
+
+@include('components.auditor-share-modal')
 @endsection

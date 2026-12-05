@@ -3,6 +3,8 @@
 namespace App\Http\Controllers\Petugas;
 
 use App\Http\Controllers\Controller;
+use App\Models\ProjectSetting;
+use App\Services\LocationNormalizerService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
@@ -11,7 +13,7 @@ use Throwable;
 
 class GeocodeController extends Controller
 {
-    public function reverse(Request $request): JsonResponse
+    public function reverse(Request $request, LocationNormalizerService $normalizer): JsonResponse
     {
         $validated = $request->validate([
             'lat' => ['required', 'numeric', 'between:-90,90'],
@@ -20,11 +22,13 @@ class GeocodeController extends Controller
 
         $lat = (float) $validated['lat'];
         $lng = (float) $validated['lng'];
+        $setting = ProjectSetting::current();
 
-        // Bulatkan 4 desimal (~11 meter) untuk cache 24 jam agar cepat & hemat kuota
-        $cacheKey = sprintf('geocode:rev:%.4f:%.4f', $lat, $lng);
+        // Versi cache v2 + ikutkan desa/kecamatan proyek agar cache lama "Marga Mulya" langsung terganti
+        $scopeHash = substr(md5(mb_strtolower(($setting->desa_default ?? '') . '|' . ($setting->kecamatan_default ?? ''))), 0, 8);
+        $cacheKey = sprintf('geocode:rev:v2:%s:%.4f:%.4f', $scopeHash, $lat, $lng);
 
-        $data = Cache::remember($cacheKey, 86400, function () use ($lat, $lng) {
+        $data = Cache::remember($cacheKey, 86400, function () use ($lat, $lng, $normalizer, $setting) {
             try {
                 $response = Http::timeout(4)
                     ->withHeaders([
@@ -48,58 +52,12 @@ class GeocodeController extends Controller
                     return null;
                 }
 
-                $addr = is_array($json['address'] ?? null) ? $json['address'] : [];
-                $road = $addr['road']
-                    ?? $addr['pedestrian']
-                    ?? $addr['footway']
-                    ?? $addr['path']
-                    ?? $addr['residential']
-                    ?? null;
-                $area = $addr['hamlet']
-                    ?? $addr['neighbourhood']
-                    ?? $addr['quarter']
-                    ?? null;
-                $village = $addr['village']
-                    ?? $addr['suburb']
-                    ?? $addr['town']
-                    ?? null;
-                $district = $addr['city_district']
-                    ?? $addr['municipality']
-                    ?? $addr['subdistrict']
-                    ?? null;
-                $regency = $addr['county']
-                    ?? $addr['city']
-                    ?? null;
-                $state = $addr['state'] ?? null;
-                $postcode = $addr['postcode'] ?? null;
-
-                $parts = array_values(array_unique(array_filter([
-                    $road,
-                    $area,
-                    $village,
-                    $district,
-                    $regency,
-                    $state,
-                    $postcode,
-                ], fn ($v) => is_string($v) && trim($v) !== '')));
-
-                $formatted = count($parts) > 0
-                    ? implode(', ', $parts)
-                    : (is_string($json['display_name'] ?? null) ? trim($json['display_name']) : null);
-
-                if (! $formatted) {
+                $normalized = $normalizer->normalizeNominatimResult($json, $setting);
+                if (! $normalized['address']) {
                     return null;
                 }
 
-                return [
-                    'address' => $formatted,
-                    'road' => $road,
-                    'village' => $village,
-                    'district' => $district,
-                    'regency' => $regency,
-                    'state' => $state,
-                    'postcode' => $postcode,
-                ];
+                return $normalized;
             } catch (Throwable) {
                 return null;
             }
@@ -116,6 +74,8 @@ class GeocodeController extends Controller
             'ok' => true,
             'address' => $data['address'],
             'road' => $data['road'],
+            'in_project_area' => (bool) ($data['in_project_area'] ?? false),
+            'village_corrected' => (bool) ($data['village_corrected'] ?? false),
             'details' => $data,
         ]);
     }

@@ -47,6 +47,56 @@ class RekapPdfService
     }
 
     /**
+     * Susun ringkasan statistik matriks 6 tahapan SR untuk PDF Progres Penerima.
+     *
+     * @param  Collection<int, PenerimaBantuan>  $rows
+     * @return array<string, mixed>
+     */
+    public function buildProgresPenerimaSummary(Collection $rows): array
+    {
+        $totalRows = $rows->count();
+        $selesai = 0;
+        $progres = 0;
+        $belum = 0;
+        $totalTahapDone = 0;
+        $totalFoto = 0;
+        $stageCounts = array_fill_keys(AbsensiKegiatan::TAHAP_SR, 0);
+
+        foreach ($rows as $item) {
+            if ($item->status === PenerimaBantuan::STATUS_SELESAI) {
+                $selesai++;
+            } elseif ($item->status === PenerimaBantuan::STATUS_PROGRES) {
+                $progres++;
+            } else {
+                $belum++;
+            }
+
+            $prog = $item->srProgress();
+            $totalTahapDone += $prog['completed_count'];
+            foreach ($prog['completed'] as $stage) {
+                if (isset($stageCounts[$stage])) {
+                    $stageCounts[$stage]++;
+                }
+            }
+            $totalFoto += $item->absensiKegiatan->sum(fn ($k) => $k->fotoKegiatan->count());
+        }
+
+        $totalTahapTarget = $totalRows * count(AbsensiKegiatan::TAHAP_SR);
+
+        return [
+            'total_rows' => $totalRows,
+            'selesai' => $selesai,
+            'progres' => $progres,
+            'belum' => $belum,
+            'total_tahap_done' => $totalTahapDone,
+            'total_tahap_target' => $totalTahapTarget,
+            'avg_percent' => $totalTahapTarget > 0 ? (int) round(($totalTahapDone / $totalTahapTarget) * 100) : 0,
+            'total_foto' => $totalFoto,
+            'stage_counts' => $stageCounts,
+        ];
+    }
+
+    /**
      * Render PDF resmi Laporan Matriks Progres 6 Tahapan Penerima Manfaat SR (A4 Landscape).
      *
      * @param  Collection<int, PenerimaBantuan>  $penerimaList

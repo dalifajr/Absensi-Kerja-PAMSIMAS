@@ -91,7 +91,7 @@ class PetugasPinAuthController extends Controller
         $request->session()->forget(['petugas_pin_authenticated', 'petugas_pin_version']);
 
         return redirect()
-            ->route('home')
+            ->route('petugas.login')
             ->with('success', 'Anda telah keluar dari sesi Petugas.');
     }
 

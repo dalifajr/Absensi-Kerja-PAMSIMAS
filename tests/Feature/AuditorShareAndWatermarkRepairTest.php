@@ -1,0 +1,338 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\AbsensiKegiatan;
+use App\Models\AuditorShareLink;
+use App\Models\FotoKegiatan;
+use App\Models\PenerimaBantuan;
+use App\Models\Petugas;
+use App\Models\ProjectSetting;
+use App\Models\User;
+use App\Services\PhotoWatermarkRepairService;
+use Database\Seeders\DatabaseSeeder;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
+use Tests\TestCase;
+
+class AuditorShareAndWatermarkRepairTest extends TestCase
+{
+    use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->seed(DatabaseSeeder::class);
+    }
+
+    public function test_auditor_share_hides_attendance_petugas_hok_and_excess_pipe_by_default_with_opt_in_and_revoke(): void
+    {
+        Storage::fake('local');
+
+        // Tamu tidak boleh mengakses endpoint pembuatan link auditor
+        $this->getJson('/petugas/bagikan-auditor')->assertStatus(401);
+        $this->postJson('/petugas/bagikan-auditor', [])->assertStatus(401);
+
+        // Set target pipa proyek = 500 meter
+        $setting = ProjectSetting::current();
+        $setting->update([
+            'target_pipa_meter' => 500,
+            'dana_program_hamp' => 250000000,
+        ]);
+
+        // Petugas login via PIN
+        $this->post('/petugas/login', ['pin' => '2026'])->assertRedirect('/');
+
+        $petugas = Petugas::query()->aktif()->orderBy('id')->firstOrFail();
+        $penerima = PenerimaBantuan::query()->orderBy('no_urut_pdf')->firstOrFail();
+
+        // 1. Buat 1 kegiatan SR
+        $srResp = $this->postJson('/petugas/absensi', [
+            'idempotency_key' => (string) Str::uuid(),
+            'tanggal' => '2026-11-20',
+            'petugas_ids' => [$petugas->id],
+            'jenis_pekerjaan' => 'sr',
+            'penerima_bantuan_id' => $penerima->id,
+            'lokasi_titik' => 'Dusun I Blok A',
+            'detail_kegiatan' => 'Pemasangan titik nol SR.',
+            'photos' => [UploadedFile::fake()->image('sr1.jpg', 640, 480)],
+            'photo_stages' => ['Titik nol'],
+        ])->assertOk();
+        $srFoto = FotoKegiatan::query()->where('absensi_kegiatan_id', (int) $srResp->json('id'))->firstOrFail();
+
+        // 2. Buat 3 sesi Jalur Pipa kronologis:
+        //    - Sesi 1: 300 m (kumulatif 300 <= 500 -> DALAM TARGET)
+        //    - Sesi 2: 250 m (kumulatif 300 -> 550, melintasi batas target -> IKUT, tampilan meter dibatasi ke target 500m)
+        //    - Sesi 3: 150 m (dimulai saat kumulatif sudah 550 >= 500 -> MELEBIHI TARGET / EXCESS)
+        $p1Resp = $this->postJson('/petugas/absensi', [
+            'idempotency_key' => (string) Str::uuid(),
+            'tanggal' => '2026-11-21',
+            'petugas_ids' => [$petugas->id],
+            'jenis_pekerjaan' => 'pipa',
+            'lokasi_titik' => 'Jalur Utama Segmen 1',
+            'panjang_pipa_meter' => 300,
+            'detail_kegiatan' => 'Pemasangan jalur pipa segmen 1.',
+            'photos' => [UploadedFile::fake()->image('pipa1.jpg', 640, 480)],
+            'photo_stages' => ['Foto sebelum di gali'],
+        ])->assertOk();
+        $pipa1Foto = FotoKegiatan::query()->where('absensi_kegiatan_id', (int) $p1Resp->json('id'))->firstOrFail();
+
+        $this->postJson('/petugas/absensi', [
+            'idempotency_key' => (string) Str::uuid(),
+            'tanggal' => '2026-11-22',
+            'petugas_ids' => [$petugas->id],
+            'jenis_pekerjaan' => 'pipa',
+            'lokasi_titik' => 'Jalur Utama Segmen 2',
+            'panjang_pipa_meter' => 250,
+            'detail_kegiatan' => 'Pemasangan jalur pipa segmen 2.',
+            'photos' => [UploadedFile::fake()->image('pipa2.jpg', 640, 480)],
+            'photo_stages' => ['Setelah galian dan pemasangan pipa'],
+        ])->assertOk();
+
+        $p3Resp = $this->postJson('/petugas/absensi', [
+            'idempotency_key' => (string) Str::uuid(),
+            'tanggal' => '2026-11-23',
+            'petugas_ids' => [$petugas->id],
+            'jenis_pekerjaan' => 'pipa',
+            'lokasi_titik' => 'Segmen Tambahan Swadaya Kelebihan',
+            'panjang_pipa_meter' => 150,
+            'detail_kegiatan' => 'Tambahan jalur pipa melebihi target.',
+            'photos' => [UploadedFile::fake()->image('pipa3.jpg', 640, 480)],
+            'photo_stages' => ['Penimbunan pipa'],
+        ])->assertOk();
+        $pipa3Foto = FotoKegiatan::query()->where('absensi_kegiatan_id', (int) $p3Resp->json('id'))->firstOrFail();
+
+        // 3. Petugas membuka info modal share -> terdeteksi 1 sesi kelebihan (200 m excess total)
+        $this->getJson('/petugas/bagikan-auditor')
+            ->assertOk()
+            ->assertJsonPath('ok', true)
+            ->assertJsonPath('pipe_info.excess_count', 1)
+            ->assertJsonPath('pipe_info.excess_meter', 200);
+
+        // 4. Petugas membuat link auditor DEFAULT (include_excess_pipa = false)
+        $shareDefaultResp = $this->postJson('/petugas/bagikan-auditor', [
+            'label' => 'Audit Pendamping Tahap 1',
+            'include_excess_pipa' => false,
+            'expires_days' => 7,
+        ])->assertCreated()
+            ->assertJsonPath('ok', true)
+            ->assertJsonPath('link.include_excess_pipa', false);
+
+        $tokenDefault = (string) $shareDefaultResp->json('link.token');
+
+        // 5. Logout petugas -> uji sebagai AUDITOR (tanpa login apa pun!)
+        $this->post('/petugas/logout')->assertRedirect('/petugas/login');
+
+        // Halaman utama Auditor (tab penerima & pekerjaan)
+        $auditMain = $this->get("/audit/{$tokenDefault}?tab=pekerjaan");
+        $auditMain->assertOk()
+            ->assertSee('Audit Pendamping Tahap 1')
+            ->assertSee('Tampilan Auditor')
+            ->assertSee('500,0 m')
+            ->assertSee('Jalur Utama Segmen 1')
+            ->assertSee('Jalur Utama Segmen 2')
+            // Sesi pipa melebihi target TIDAK boleh tampil!
+            ->assertDontSee('Segmen Tambahan Swadaya Kelebihan')
+            // Informasi sensitif & menu aplikasi TIDAK boleh tampil!
+            ->assertDontSee($petugas->nama)
+            ->assertDontSee('HOK')
+            ->assertDontSee('Estimasi Dibayarkan')
+            ->assertDontSee('Dana Program HAMP')
+            ->assertDontSee('<nav class="bottom-nav"', false)
+            ->assertDontSee('Input Absen')
+            ->assertDontSee('/petugas/login', false)
+            ->assertDontSee('/admin', false);
+
+        // Detail penerima SR khusus Auditor
+        $this->get("/audit/{$tokenDefault}/penerima/{$penerima->id}")
+            ->assertOk()
+            ->assertSee($penerima->nama)
+            ->assertSee('Titik nol')
+            ->assertDontSee($petugas->nama)
+            ->assertDontSee('HOK');
+
+        // Akses foto SR & pipa dalam target -> 200 OK
+        $this->get("/audit/{$tokenDefault}/foto/{$srFoto->id}")->assertOk();
+        $this->get("/audit/{$tokenDefault}/foto/{$pipa1Foto->id}")->assertOk();
+
+        // Akses langsung foto milik sesi pipa MELEBIHI TARGET -> WAJIB 404!
+        $this->get("/audit/{$tokenDefault}/foto/{$pipa3Foto->id}")->assertNotFound();
+
+        // Download PDF Matriks Progres SR untuk Auditor -> valid %PDF-
+        $pdfResp = $this->get("/audit/{$tokenDefault}/pdf-progres-sr");
+        $pdfResp->assertOk();
+        $this->assertStringStartsWith('%PDF-', (string) $pdfResp->getContent());
+
+        // 6. Admin membuat link auditor DENGAN opsi include_excess_pipa = true
+        $admin = User::query()->firstOrFail();
+        $this->actingAs($admin);
+
+        $shareIncludeResp = $this->postJson('/petugas/bagikan-auditor', [
+            'label' => 'Audit Lengkap Dengan Kelebihan Pipa',
+            'include_excess_pipa' => true,
+            'expires_days' => 0,
+        ])->assertCreated()
+            ->assertJsonPath('link.include_excess_pipa', true);
+
+        $tokenInclude = (string) $shareIncludeResp->json('link.token');
+
+        // Logout admin, akses link ke-2 sebagai auditor -> sesi kelebihan pipa & fotonya KINI TAMPIL!
+        $this->post('/admin/logout')->assertRedirect('/petugas/login');
+        $this->get("/audit/{$tokenInclude}?tab=pekerjaan")
+            ->assertOk()
+            ->assertSee('700,0 m')
+            ->assertSee('Segmen Tambahan Swadaya Kelebihan')
+            ->assertDontSee($petugas->nama)
+            ->assertDontSee('HOK');
+
+        $this->get("/audit/{$tokenInclude}/foto/{$pipa3Foto->id}")->assertOk();
+
+        // 7. Admin menonaktifkan (revoke) link pertama -> auditor langsung mendapat 404
+        $this->actingAs($admin);
+        $linkModel = AuditorShareLink::query()->where('token', $tokenDefault)->firstOrFail();
+        $this->postJson("/petugas/bagikan-auditor/{$linkModel->id}/nonaktifkan")
+            ->assertOk()
+            ->assertJsonPath('link.is_active', false);
+
+        $this->post('/admin/logout')->assertRedirect('/petugas/login');
+        $this->get("/audit/{$tokenDefault}")->assertNotFound()->assertSee('Tautan Laporan Tidak Tersedia');
+        $this->get("/audit/{$tokenDefault}/foto/{$srFoto->id}")->assertNotFound();
+    }
+
+    public function test_gps_reverse_geocode_normalizes_marga_mulya_to_tanjung_makmur_and_flags_outside_area(): void
+    {
+        Http::fake([
+            'nominatim.openstreetmap.org/*' => Http::sequence()
+                ->push([
+                    'address' => [
+                        'road' => 'Jl. Poros Blok K',
+                        'village' => 'Marga Mulya',
+                        'municipality' => 'Sinar Peninjauan',
+                        'county' => 'Ogan Komering Ulu',
+                        'state' => 'Sumatera Selatan',
+                        'postcode' => '32192',
+                    ],
+                ], 200)
+                ->push([
+                    'address' => [
+                        'village' => 'Rambutan',
+                        'county' => 'Banyuasin',
+                        'state' => 'Sumatera Selatan',
+                        'postcode' => '30257',
+                    ],
+                ], 200),
+        ]);
+
+        $this->post('/petugas/login', ['pin' => '2026'])->assertRedirect('/');
+
+        // 1. GPS di Kec. Sinar Peninjauan yang salah terdeteksi "Marga Mulya" -> otomatis dikoreksi ke "Desa Tanjung Makmur"
+        $resp1 = $this->getJson('/petugas/geocode/reverse?lat=-4.1211&lng=104.2311');
+        $resp1->assertOk()
+            ->assertJsonPath('ok', true)
+            ->assertJsonPath('in_project_area', true)
+            ->assertJsonPath('village_corrected', true);
+
+        $addr1 = (string) $resp1->json('address');
+        $this->assertStringContainsString('Desa Tanjung Makmur', $addr1);
+        $this->assertStringContainsString('Sinar Peninjauan', $addr1);
+        $this->assertStringNotContainsString('Marga Mulya', $addr1);
+
+        // 2. GPS di luar kabupaten proyek (Rambutan, Banyuasin) -> in_project_area = false
+        $resp2 = $this->getJson('/petugas/geocode/reverse?lat=-3.0378&lng=104.7794');
+        $resp2->assertOk()
+            ->assertJsonPath('ok', true)
+            ->assertJsonPath('in_project_area', false);
+    }
+
+    public function test_watermark_repair_service_and_admin_endpoint_fix_old_marga_mulya_photos_with_backup(): void
+    {
+        Storage::fake('local');
+
+        $admin = User::query()->firstOrFail();
+        $this->actingAs($admin);
+
+        $penerima = PenerimaBantuan::query()->firstOrFail();
+        $penerima->update([
+            'desa' => 'Marga Mulya',
+            'lokasi_titik' => 'Blok K, Marga Mulya, Sinar Peninjauan, Marga Mulya',
+        ]);
+
+        $kegiatan = AbsensiKegiatan::query()->create([
+            'idempotency_key' => (string) Str::uuid(),
+            'tanggal' => '2026-11-28',
+            'jenis_pekerjaan' => AbsensiKegiatan::JENIS_SR,
+            'tahap_pekerjaan' => 'Titik nol',
+            'tahapan_pekerjaan' => ['Titik nol'],
+            'penerima_bantuan_id' => $penerima->id,
+            'lokasi_titik' => 'Blok K, Marga Mulya, Sinar Peninjauan, Ogan Komering Ulu',
+            'latitude' => -4.12345,
+            'longitude' => 104.23456,
+            'detail_kegiatan' => 'Titik nol rumah penerima.',
+            'status_sesi' => AbsensiKegiatan::SESI_SELESAI,
+        ]);
+
+        // Buat gambar JPEG sintetis dengan panel watermark lama + garis biru #60a5fa pada y = 460
+        $w = 800;
+        $h = 600;
+        $im = imagecreatetruecolor($w, $h);
+        $sky = imagecolorallocate($im, 180, 210, 230);
+        $panel = imagecolorallocate($im, 15, 23, 42);
+        $blueLine = imagecolorallocate($im, 96, 165, 250);
+        imagefilledrectangle($im, 0, 0, $w - 1, $h - 1, $sky);
+        imagefilledrectangle($im, 0, 460, $w - 1, $h - 1, $panel);
+        imagefilledrectangle($im, 0, 460, $w - 1, 464, $blueLine);
+
+        ob_start();
+        imagejpeg($im, null, 85);
+        $rawJpeg = (string) ob_get_clean();
+        imagedestroy($im);
+
+        $path = 'kegiatan/2026/11/old_marga_mulya.jpg';
+        Storage::disk('local')->put($path, $rawJpeg);
+
+        $foto = FotoKegiatan::query()->create([
+            'absensi_kegiatan_id' => $kegiatan->id,
+            'tahap_pekerjaan' => 'Titik nol',
+            'file_path' => $path,
+            'original_name' => 'old_marga_mulya.jpg',
+            'ukuran_kb' => (int) ceil(strlen($rawJpeg) / 1024),
+            'has_watermark' => true,
+        ]);
+
+        // 1. Cek inspeksi mendeteksi data & foto Marga Mulya
+        $inspect = app(PhotoWatermarkRepairService::class)->inspect();
+        $this->assertSame(1, $inspect['absensi_marga_mulya']);
+        $this->assertSame(1, $inspect['penerima_marga_mulya']);
+        $this->assertSame(1, $inspect['photos_affected']);
+
+        // 2. Uji perintah Artisan --dry-run tidak merusak file atau DB
+        $this->artisan('hamp:repair-watermarks', ['--dry-run' => true])->assertSuccessful();
+        $this->assertStringContainsString('Marga Mulya', (string) $kegiatan->fresh()->lokasi_titik);
+
+        // 3. Jalankan perbaikan via endpoint Admin
+        $this->post('/admin/pengaturan/perbaiki-watermark', ['scope' => 'affected'])
+            ->assertRedirect('/admin/pengaturan')
+            ->assertSessionHas('success');
+
+        // Pastikan DB bersih dari Marga Mulya dan sudah memakai Tanjung Makmur
+        $kegiatan->refresh();
+        $penerima->refresh();
+        $this->assertStringNotContainsString('Marga Mulya', (string) $kegiatan->lokasi_titik);
+        $this->assertStringContainsString('Tanjung Makmur', (string) $kegiatan->lokasi_titik);
+        $this->assertSame('Tanjung Makmur', $penerima->desa);
+        $this->assertStringNotContainsString('Marga Mulya', (string) $penerima->lokasi_titik);
+
+        // Pastikan backup asli tercipta & file foto hasil perbaikan adalah JPEG valid
+        Storage::disk('local')->assertExists('kegiatan_backup_wm/' . $path);
+        $repairedBytes = Storage::disk('local')->get($path);
+        $this->assertNotSame($rawJpeg, $repairedBytes);
+        $repairedImg = imagecreatefromstring((string) $repairedBytes);
+        $this->assertNotFalse($repairedImg);
+        $this->assertSame($w, imagesx($repairedImg));
+        $this->assertSame($h, imagesy($repairedImg));
+        imagedestroy($repairedImg);
+    }
+}

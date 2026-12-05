@@ -9,7 +9,10 @@
             <h1 class="page-title" style="margin:0;">Data Pekerjaan &amp; Penerima</h1>
             <p class="page-subtitle">Pantau daftar penerima manfaat dan riwayat dokumentasi pekerjaan dalam satu menu.</p>
         </div>
-        <a href="{{ route('petugas.absensi.create') }}" class="btn btn-primary btn-sm">+ Input Absen</a>
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <button type="button" data-open-auditor-share class="btn btn-tonal btn-sm">Bagikan Auditor</button>
+            <a href="{{ route('petugas.absensi.create') }}" class="btn btn-primary btn-sm">+ Input Absen</a>
+        </div>
     </div>
 
     {{-- Segmented Tabs: Penerima Manfaat vs Riwayat Pekerjaan --}}
@@ -246,4 +249,6 @@
         @endif
     @endif
 </div>
+
+@include('components.auditor-share-modal')
 @endsection

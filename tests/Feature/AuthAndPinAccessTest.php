@@ -18,22 +18,26 @@ class AuthAndPinAccessTest extends TestCase
         $this->seed(DatabaseSeeder::class);
     }
 
-    public function test_public_home_shows_informative_dashboard_only_without_login(): void
+    public function test_guest_home_redirects_to_pin_login_without_dashboard_and_shows_after_login(): void
     {
+        // Halaman awal aplikasi untuk tamu wajib langsung mengarah ke login PIN tanpa membocorkan dashboard
         $response = $this->get('/');
+        $response->assertRedirect('/petugas/login');
 
-        $response->assertOk();
-        $response->assertDontSee('Dashboard Monitoring Proyek');
-        $response->assertSee('Realisasi Sambungan Rumah (SR)');
-        $response->assertSee('Estimasi Pekerjaan Selesai');
-        $response->assertSee('Masuk');
-        $response->assertDontSee('Masuk PIN');
-        $response->assertDontSee('/admin/login', false);
+        $loginPage = $this->get('/petugas/login');
+        $loginPage->assertOk()
+            ->assertSee('Masuk Petugas Lapangan')
+            ->assertSee('Login Admin')
+            ->assertDontSee('Realisasi Sambungan Rumah (SR)')
+            ->assertDontSee('Estimasi Pekerjaan Selesai');
 
-        // Halaman login PIN tetap menyediakan tombol Login Admin di dalamnya
-        $this->get('/petugas/login')
+        // Setelah login PIN, barulah halaman awal (/) menampilkan Ringkasan Progres Proyek & tombol Bagikan ke Auditor
+        $this->post('/petugas/login', ['pin' => '2026'])->assertRedirect('/');
+        $this->get('/')
             ->assertOk()
-            ->assertSee('Login Admin');
+            ->assertSee('Realisasi Sambungan Rumah (SR)')
+            ->assertSee('Estimasi Pekerjaan Selesai')
+            ->assertSee('Bagikan ke Auditor');
     }
 
     public function test_guest_cannot_access_petugas_portal_or_admin_panel(): void
@@ -115,7 +119,7 @@ class AuthAndPinAccessTest extends TestCase
             'new_password_confirmation' => 'PasswordBaru2026!',
         ])->assertRedirect('/admin/pengaturan');
 
-        $this->post('/admin/logout')->assertRedirect('/');
+        $this->post('/admin/logout')->assertRedirect('/petugas/login');
         $this->post('/admin/login', [
             'email' => $admin->email,
             'password' => 'PasswordBaru2026!',

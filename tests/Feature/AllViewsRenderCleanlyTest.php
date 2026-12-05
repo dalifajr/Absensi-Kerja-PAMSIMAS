@@ -21,13 +21,14 @@ class AllViewsRenderCleanlyTest extends TestCase
 
     public function test_all_public_petugas_and_admin_pages_render_without_errors(): void
     {
-        // 1. Halaman Publik & Login
-        $this->get('/')->assertOk()->assertSee('viewport-fit=cover')->assertSee('app-m3.css');
-        $this->get('/petugas/login')->assertOk()->assertSee('numpad-grid');
+        // 1. Halaman Awal Wajib Login PIN (tamu diarahkan ke /petugas/login)
+        $this->get('/')->assertRedirect('/petugas/login');
+        $this->get('/petugas/login')->assertOk()->assertSee('viewport-fit=cover')->assertSee('app-m3.css')->assertSee('numpad-grid');
         $this->get('/admin/login')->assertOk()->assertSee('Login Admin Proyek');
 
         // 2. Portal Petugas (Login via PIN)
-        $this->post('/petugas/login', ['pin' => '2026'])->assertRedirect();
+        $this->post('/petugas/login', ['pin' => '2026'])->assertRedirect('/');
+        $this->get('/')->assertOk()->assertSee('Realisasi Sambungan Rumah (SR)');
         $penerima = PenerimaBantuan::query()->firstOrFail();
 
         $this->get('/petugas/absensi/buat')->assertOk()->assertSee('Ambil dari Kamera')->assertSee('Pilih dari Galeri');

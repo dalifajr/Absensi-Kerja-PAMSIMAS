@@ -532,12 +532,21 @@
             const data = await resp.json().catch(() => ({}));
             if (resp.ok && data.ok && data.address) {
                 gpsAddress = data.address;
-                statusEl.innerHTML = `<strong>GPS &amp; Alamat Aktif:</strong> ${escapeHtml(gpsAddress)}`;
+                const correctedNote = data.village_corrected
+                    ? ` <span class="badge badge-selesai" style="font-size:11px; margin-left:4px;">Desa otomatis ke ${escapeHtml(DESA_DEFAULT)}</span>`
+                    : '';
+                statusEl.innerHTML = `<strong>GPS &amp; Alamat Aktif:</strong> ${escapeHtml(gpsAddress)}${correctedNote}`;
                 const outWarn = document.getElementById('gpsOutsideWarning');
+                const lowerAddr = gpsAddress.toLowerCase();
+                const inProjectArea = typeof data.in_project_area === 'boolean'
+                    ? data.in_project_area
+                    : (lowerAddr.includes((DESA_DEFAULT || '').toLowerCase()) || lowerAddr.includes((KEC_DEFAULT || '').toLowerCase()));
                 if (outWarn) {
-                    const lowerAddr = gpsAddress.toLowerCase();
-                    const inProjectArea = lowerAddr.includes((DESA_DEFAULT || '').toLowerCase()) || lowerAddr.includes((KEC_DEFAULT || '').toLowerCase());
                     outWarn.style.display = inProjectArea ? 'none' : 'block';
+                }
+                const gpsCb = document.getElementById('useGpsWatermarkCb');
+                if (gpsCb && !inProjectArea) {
+                    gpsCb.checked = false;
                 }
                 renderPreviews();
                 return;

@@ -8,6 +8,8 @@ use App\Models\FotoKegiatan;
 use App\Models\PenerimaBantuan;
 use App\Models\Petugas;
 use App\Models\ProjectSetting;
+use App\Services\LocationNormalizerService;
+use App\Services\PhotoWatermarkRepairService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -165,12 +167,15 @@ class AbsensiModerationController extends Controller
 
         $oldPenerimaId = $absensi->penerima_bantuan_id;
         $setting = ProjectSetting::current();
+        $normalizer = app(LocationNormalizerService::class);
 
-        DB::transaction(function () use ($absensi, $validated, $photoStageMap, $targetPenerimaId, $setting) {
+        DB::transaction(function () use ($absensi, $validated, $photoStageMap, $targetPenerimaId, $setting, $normalizer) {
             $absensi->update([
                 'tanggal' => $validated['tanggal'],
                 'penerima_bantuan_id' => $absensi->isSr() ? $targetPenerimaId : null,
-                'lokasi_titik' => ! empty($validated['lokasi_titik']) ? trim($validated['lokasi_titik']) : $absensi->lokasi_titik,
+                'lokasi_titik' => ! empty($validated['lokasi_titik'])
+                    ? $normalizer->normalizeAddress($validated['lokasi_titik'], $setting)
+                    : $absensi->lokasi_titik,
                 'panjang_pipa_meter' => $absensi->isPipa() ? ($validated['panjang_pipa_meter'] ?? null) : null,
                 'detail_kegiatan' => trim($validated['detail_kegiatan']),
                 'status_sesi' => $validated['status_sesi'],
@@ -214,6 +219,20 @@ class AbsensiModerationController extends Controller
         return redirect()
             ->route('admin.absensi.index')
             ->with('success', 'Log absensi & pekerjaan berhasil diperbarui. Rekap HOK dan status progres telah disinkronkan.');
+    }
+
+    public function repairWatermarks(AbsensiKegiatan $absensi, PhotoWatermarkRepairService $repairService): RedirectResponse
+    {
+        @set_time_limit(180);
+        $res = $repairService->repairBatch('all', false, $absensi->id);
+
+        $msg = "Watermark {$res['photos_repaired']} foto pada laporan ini berhasil diperbarui dengan alamat bersih.";
+        $redirect = back()->with('success', $msg);
+        if ($res['photos_failed'] > 0) {
+            $redirect->with('warning', "{$res['photos_failed']} foto gagal diproses.");
+        }
+
+        return $redirect;
     }
 
     public function destroy(AbsensiKegiatan $absensi): RedirectResponse

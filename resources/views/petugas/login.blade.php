@@ -57,9 +57,8 @@
             </noscript>
         </form>
 
-        <div style="margin-top:20px; padding-top:14px; border-top:1px solid var(--surface-container-high); display:flex; justify-content:space-between; gap:8px;">
-            <a href="{{ route('home') }}" class="btn btn-outlined btn-sm" style="flex:1;">Kembali</a>
-            <a href="{{ route('admin.login') }}" class="btn btn-tonal btn-sm" style="flex:1;">Login Admin</a>
+        <div style="margin-top:20px; padding-top:14px; border-top:1px solid var(--surface-container-high);">
+            <a href="{{ route('admin.login') }}" class="btn btn-tonal btn-full">Login Admin</a>
         </div>
     </section>
 </div>

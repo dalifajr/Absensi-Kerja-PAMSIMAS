@@ -39,7 +39,7 @@
                 @csrf
                 <button type="submit" class="btn btn-outlined btn-sm">Keluar</button>
             </form>
-        @else
+        @elseif(! request()->routeIs('petugas.login'))
             <a href="{{ route('petugas.login') }}" class="btn btn-primary btn-sm">Masuk</a>
         @endif
     </div>
