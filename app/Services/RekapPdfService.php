@@ -14,6 +14,10 @@ use Throwable;
 
 class RekapPdfService
 {
+    public function __construct(
+        private readonly PdfMergerService $pdfMerger = new PdfMergerService()
+    ) {}
+
     /**
      * Render PDF resmi Rekap Absensi & Rincian Kegiatan per Tanggal (A4 Landscape).
      *
@@ -46,7 +50,10 @@ class RekapPdfService
             $generatedAt->format('d/m/Y H:i')
         );
 
-        return $this->renderHtmlToPdf($html, $footerLeft, 'landscape');
+        $dompdf = $this->renderDompdfInstance($html, 'landscape', false);
+        $this->stampFooter($dompdf, $footerLeft, 0, $dompdf->getCanvas()->get_page_count());
+
+        return $dompdf->output();
     }
 
     /**
@@ -145,7 +152,10 @@ class RekapPdfService
     }
 
     /**
-     * Render PDF resmi Laporan Progres Pekerjaan SR, Jalur Pipa, dan (opsional) Lampiran Foto Dokumentasi (A4 Landscape).
+     * Render PDF resmi Laporan Progres Pekerjaan:
+     * - Bagian I & II (Matriks SR + Rekap Jalur Pipa + Tanda Tangan): A4 Landscape
+     * - Bagian III (Lampiran Dokumentasi Foto, bila withPhotos=true & ada foto): A4 Portrait
+     *   dengan dimensi foto proporsional eksak (0% gepeng) lalu digabung menjadi 1 file PDF tunggal.
      *
      * @param  Collection<int, PenerimaBantuan>  $penerimaList
      * @param  array<string, mixed>  $summary
@@ -169,15 +179,17 @@ class RekapPdfService
             ? $this->buildPhotoGalleries($penerimaList, $pipaSessions, $pipaSummary['capped_meters'] ?? null)
             : ['pipa_groups' => [], 'sr_groups' => []];
 
-        $html = view('pdf.progres-penerima', [
+        $hasPortraitAttachment = $withPhotos
+            && (count($galleries['pipa_groups']) > 0 || count($galleries['sr_groups']) > 0);
+
+        $mainHtml = view('pdf.progres-penerima', [
             'setting' => $setting,
             'penerimaList' => $penerimaList,
             'summary' => $summary,
             'pipaSessions' => $pipaSessions,
             'pipaSummary' => $pipaSummary,
             'withPhotos' => $withPhotos,
-            'pipaPhotoGroups' => $galleries['pipa_groups'],
-            'srPhotoGroups' => $galleries['sr_groups'],
+            'hasPortraitAttachment' => $hasPortraitAttachment,
             'filterLabel' => $filterLabel,
             'tahapSr' => AbsensiKegiatan::TAHAP_SR,
             'tahapPipa' => AbsensiKegiatan::TAHAP_PIPA,
@@ -191,11 +203,39 @@ class RekapPdfService
             $generatedAt->format('d/m/Y H:i')
         );
 
-        return $this->renderHtmlToPdf($html, $footerLeft, 'landscape', $withPhotos);
+        $dompdfMain = $this->renderDompdfInstance($mainHtml, 'landscape', $hasPortraitAttachment);
+        $mainPageCount = $dompdfMain->getCanvas()->get_page_count();
+
+        if (! $hasPortraitAttachment) {
+            $this->stampFooter($dompdfMain, $footerLeft, 0, $mainPageCount);
+
+            return $dompdfMain->output();
+        }
+
+        // Render Lembar Lampiran Foto pada kertas A4 Portrait sejati (grid 2 foto besar per baris)
+        $attachHtml = view('pdf.lampiran-foto', [
+            'setting' => $setting,
+            'filterLabel' => $filterLabel,
+            'pipaPhotoGroups' => $galleries['pipa_groups'],
+            'srPhotoGroups' => $galleries['sr_groups'],
+            'generatedAt' => $generatedAt,
+        ])->render();
+
+        $dompdfAttach = $this->renderDompdfInstance($attachHtml, 'portrait', true);
+        $attachPageCount = $dompdfAttach->getCanvas()->get_page_count();
+        $grandTotalPages = $mainPageCount + $attachPageCount;
+
+        $this->stampFooter($dompdfMain, $footerLeft, 0, $grandTotalPages);
+        $this->stampFooter($dompdfAttach, $footerLeft, $mainPageCount, $grandTotalPages);
+
+        return $this->pdfMerger->merge([
+            $dompdfMain->output(),
+            $dompdfAttach->output(),
+        ]);
     }
 
     /**
-     * Susun kelompok foto dokumentasi (Pipa & SR) dengan thumbnail GD hemat RAM untuk Dompdf.
+     * Susun kelompok foto dokumentasi (Pipa & SR) dengan thumbnail GD hemat RAM & dimensi cetak proporsional eksak.
      *
      * @param  Collection<int, PenerimaBantuan>  $penerimaList
      * @param  Collection<int, AbsensiKegiatan>  $pipaSessions
@@ -224,12 +264,14 @@ class RekapPdfService
 
             $cards = [];
             foreach ($sortedFotos as $foto) {
-                $uri = $this->preparePdfPhotoDataUri($foto);
-                if (! $uri) {
+                $prepared = $this->preparePdfPhotoData($foto);
+                if (! $prepared) {
                     continue;
                 }
                 $cards[] = [
-                    'data_uri' => $uri,
+                    'data_uri' => $prepared['data_uri'],
+                    'w_pt' => $prepared['w_pt'],
+                    'h_pt' => $prepared['h_pt'],
                     'stage' => $foto->tahap_pekerjaan ?: ($sesi->tahap_pekerjaan ?: 'Dokumentasi Pipa'),
                     'date' => $sesi->tanggal ? $sesi->tanggal->translatedFormat('d M Y') : '-',
                 ];
@@ -291,12 +333,14 @@ class RekapPdfService
             foreach ($sortedSrFotos as $entry) {
                 /** @var FotoKegiatan $foto */
                 $foto = $entry['foto'];
-                $uri = $this->preparePdfPhotoDataUri($foto);
-                if (! $uri) {
+                $prepared = $this->preparePdfPhotoData($foto);
+                if (! $prepared) {
                     continue;
                 }
                 $cards[] = [
-                    'data_uri' => $uri,
+                    'data_uri' => $prepared['data_uri'],
+                    'w_pt' => $prepared['w_pt'],
+                    'h_pt' => $prepared['h_pt'],
                     'stage' => $foto->tahap_pekerjaan ?: ($entry['fallback_stage'] ?: 'Dokumentasi SR'),
                     'date' => $entry['tanggal'] ? $entry['tanggal']->translatedFormat('d M Y') : '-',
                 ];
@@ -329,10 +373,17 @@ class RekapPdfService
     }
 
     /**
-     * Hasilkan Data URI thumbnail JPEG hemat RAM (lebar maks 480px, kualitas 68%) untuk embedding Dompdf.
+     * Hasilkan thumbnail JPEG hemat RAM (sisi terpanjang maks 640px, kualitas 72%)
+     * beserta dimensi cetak proporsional eksak (w_pt, h_pt) agar 100% anti-gepeng di Dompdf.
+     *
+     * @return array{data_uri: string, w_pt: float, h_pt: float}|null
      */
-    private function preparePdfPhotoDataUri(FotoKegiatan $foto, int $maxWidth = 480): ?string
-    {
+    private function preparePdfPhotoData(
+        FotoKegiatan $foto,
+        int $maxThumbDim = 640,
+        float $maxBoxW = 232.0,
+        float $maxBoxH = 240.0
+    ): ?array {
         $cleanPath = ltrim(str_replace(['..', '\\'], ['', '/'], (string) $foto->file_path), '/');
         if ($cleanPath === '') {
             return null;
@@ -351,7 +402,11 @@ class RekapPdfService
         }
 
         if (! function_exists('imagecreatefromstring')) {
-            return 'data:image/jpeg;base64,' . base64_encode($binary);
+            return [
+                'data_uri' => 'data:image/jpeg;base64,' . base64_encode($binary),
+                'w_pt' => $maxBoxW,
+                'h_pt' => round($maxBoxW * 0.75, 1),
+            ];
         }
 
         try {
@@ -362,10 +417,24 @@ class RekapPdfService
 
             $origW = imagesx($img);
             $origH = imagesy($img);
+            if ($origW <= 0 || $origH <= 0) {
+                imagedestroy($img);
 
-            if ($origW > $maxWidth && $origW > 0 && $origH > 0) {
-                $newW = $maxWidth;
-                $newH = max(1, (int) round(($origH * $newW) / $origW));
+                return null;
+            }
+
+            $newW = $origW;
+            $newH = $origH;
+
+            if ($origW > $maxThumbDim || $origH > $maxThumbDim) {
+                if ($origW >= $origH) {
+                    $newW = $maxThumbDim;
+                    $newH = max(1, (int) round(($origH * $newW) / $origW));
+                } else {
+                    $newH = $maxThumbDim;
+                    $newW = max(1, (int) round(($origW * $newH) / $origH));
+                }
+
                 $resized = imagecreatetruecolor($newW, $newH);
                 imagecopyresampled($resized, $img, 0, 0, 0, 0, $newW, $newH, $origW, $origH);
                 imagedestroy($img);
@@ -373,7 +442,7 @@ class RekapPdfService
             }
 
             ob_start();
-            imagejpeg($img, null, 68);
+            imagejpeg($img, null, 72);
             $thumbBytes = ob_get_clean();
             imagedestroy($img);
 
@@ -381,13 +450,22 @@ class RekapPdfService
                 return null;
             }
 
-            return 'data:image/jpeg;base64,' . base64_encode($thumbBytes);
+            // Skala seragam (uniform scale) mempertahankan 100% rasio aspek asli tanpa mengandalkan object-fit
+            $scale = min($maxBoxW / $newW, $maxBoxH / $newH);
+            $dispW = round($newW * $scale, 1);
+            $dispH = round($newH * $scale, 1);
+
+            return [
+                'data_uri' => 'data:image/jpeg;base64,' . base64_encode($thumbBytes),
+                'w_pt' => $dispW,
+                'h_pt' => $dispH,
+            ];
         } catch (Throwable) {
             return null;
         }
     }
 
-    private function renderHtmlToPdf(string $html, string $footerLeft, string $orientation = 'landscape', bool $heavyPhotos = false): string
+    private function renderDompdfInstance(string $html, string $orientation = 'landscape', bool $heavyPhotos = false): Dompdf
     {
         @set_time_limit($heavyPhotos ? 300 : 180);
         @ini_set('memory_limit', $heavyPhotos ? '512M' : '256M');
@@ -402,16 +480,22 @@ class RekapPdfService
         $dompdf->setPaper('A4', $orientation);
         $dompdf->render();
 
-        // Tambahkan garis tipis & penomoran halaman otomatis di bagian bawah setiap halaman PDF
+        return $dompdf;
+    }
+
+    private function stampFooter(Dompdf $dompdf, string $footerLeft, int $pageOffset, int $grandTotalPages): void
+    {
         $canvas = $dompdf->getCanvas();
-        $font = $dompdf->getFontMetrics()->getFont('DejaVu Sans', 'normal');
-        $w = $canvas->get_width();
-        $h = $canvas->get_height();
+        $canvas->page_script(function (int $pageNum, int $localCount, $pdf, $fontMetrics) use ($footerLeft, $pageOffset, $grandTotalPages): void {
+            $font = $fontMetrics->getFont('DejaVu Sans', 'normal');
+            $w = $pdf->get_width();
+            $h = $pdf->get_height();
+            $globalPage = $pageNum + $pageOffset;
+            $total = max($grandTotalPages, $localCount + $pageOffset);
 
-        $canvas->page_line(34, $h - 32, $w - 34, $h - 32, [0.80, 0.84, 0.90], 0.6);
-        $canvas->page_text(34, $h - 26, $footerLeft, $font, 7, [0.38, 0.41, 0.46]);
-        $canvas->page_text($w - 110, $h - 26, 'Halaman {PAGE_NUM} dari {PAGE_COUNT}', $font, 7, [0.38, 0.41, 0.46]);
-
-        return $dompdf->output();
+            $pdf->line(34, $h - 32, $w - 34, $h - 32, [0.80, 0.84, 0.90], 0.6);
+            $pdf->text(34, $h - 26, $footerLeft, $font, 7, [0.38, 0.41, 0.46]);
+            $pdf->text($w - 110, $h - 26, "Halaman {$globalPage} dari {$total}", $font, 7, [0.38, 0.41, 0.46]);
+        });
     }
 }

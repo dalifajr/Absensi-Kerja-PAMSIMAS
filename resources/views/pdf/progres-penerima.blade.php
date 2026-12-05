@@ -459,68 +459,10 @@
         <strong>P1</strong> = Foto sebelum di gali &nbsp;|&nbsp;
         <strong>P2</strong> = Setelah galian dan pemasangan pipa &nbsp;|&nbsp;
         <strong>P3</strong> = Penimbunan pipa.
+        @if(! empty($hasPortraitAttachment))
+            <br><em>Dokumentasi foto pekerjaan (Jalur Pipa &amp; Sambungan Rumah) dilampirkan pada halaman berikutnya dalam format kertas Portrait.</em>
+        @endif
     </div>
-
-    {{-- BAGIAN 3: LAMPIRAN DOKUMENTASI FOTO PEKERJAAN (GRID RAPI 3 FOTO PER BARIS) --}}
-    @if($withPhotos && (count($pipaPhotoGroups) > 0 || count($srPhotoGroups) > 0))
-        <div class="section-heading page-break">III. Lampiran Dokumentasi Foto Pekerjaan</div>
-
-        @if(count($pipaPhotoGroups) > 0)
-            <div style="font-weight:bold; font-size:9pt; color:#0b57d0; margin:6px 0 4px;">A. Dokumentasi Pemasangan Jalur Pipa ({{ count($pipaPhotoGroups) }} sesi berfoto)</div>
-            @foreach($pipaPhotoGroups as $group)
-                <div class="gallery-group-header">
-                    <div class="gallery-group-title">{{ $group['title'] }}</div>
-                    <div class="gallery-group-meta">{{ $group['meta'] }}</div>
-                </div>
-                @foreach(array_chunk($group['photos'], 3) as $rowPhotos)
-                    <table class="photo-row-table">
-                        <tr>
-                            @foreach($rowPhotos as $photoCard)
-                                <td>
-                                    <img src="{{ $photoCard['data_uri'] }}" alt="{{ $photoCard['stage'] }}" class="pdf-photo-img">
-                                    <div class="pdf-photo-caption">
-                                        <strong>{{ $photoCard['stage'] }}</strong><br>
-                                        <span class="muted">{{ $photoCard['date'] }}</span>
-                                    </div>
-                                </td>
-                            @endforeach
-                            @for($pad = count($rowPhotos); $pad < 3; $pad++)
-                                <td class="empty-slot"></td>
-                            @endfor
-                        </tr>
-                    </table>
-                @endforeach
-            @endforeach
-        @endif
-
-        @if(count($srPhotoGroups) > 0)
-            <div style="font-weight:bold; font-size:9pt; color:#0b57d0; margin:{{ count($pipaPhotoGroups) > 0 ? '14px' : '6px' }} 0 4px;">B. Dokumentasi Pemasangan Sambungan Rumah / SR ({{ count($srPhotoGroups) }} penerima berfoto)</div>
-            @foreach($srPhotoGroups as $group)
-                <div class="gallery-group-header">
-                    <div class="gallery-group-title">{{ $group['title'] }}</div>
-                    <div class="gallery-group-meta">{{ $group['meta'] }}</div>
-                </div>
-                @foreach(array_chunk($group['photos'], 3) as $rowPhotos)
-                    <table class="photo-row-table">
-                        <tr>
-                            @foreach($rowPhotos as $photoCard)
-                                <td>
-                                    <img src="{{ $photoCard['data_uri'] }}" alt="{{ $photoCard['stage'] }}" class="pdf-photo-img">
-                                    <div class="pdf-photo-caption">
-                                        <strong>{{ $photoCard['stage'] }}</strong><br>
-                                        <span class="muted">{{ $photoCard['date'] }}</span>
-                                    </div>
-                                </td>
-                            @endforeach
-                            @for($pad = count($rowPhotos); $pad < 3; $pad++)
-                                <td class="empty-slot"></td>
-                            @endfor
-                        </tr>
-                    </table>
-                @endforeach
-            @endforeach
-        @endif
-    @endif
 
     <table class="sign-table">
         <tr>

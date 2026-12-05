@@ -49,7 +49,7 @@ class AuditorShareAndWatermarkRepairTest extends TestCase
         $petugas = Petugas::query()->aktif()->orderBy('id')->firstOrFail();
         $penerima = PenerimaBantuan::query()->orderBy('no_urut_pdf')->firstOrFail();
 
-        // 1. Buat 1 kegiatan SR
+        // 1. Buat 1 kegiatan SR dengan foto portrait HP (600x900)
         $srResp = $this->postJson('/petugas/absensi', [
             'idempotency_key' => (string) Str::uuid(),
             'tanggal' => '2026-11-20',
@@ -58,7 +58,7 @@ class AuditorShareAndWatermarkRepairTest extends TestCase
             'penerima_bantuan_id' => $penerima->id,
             'lokasi_titik' => 'Dusun I Blok A',
             'detail_kegiatan' => 'Pemasangan titik nol SR.',
-            'photos' => [UploadedFile::fake()->image('sr1.jpg', 640, 480)],
+            'photos' => [UploadedFile::fake()->image('sr1.jpg', 600, 900)],
             'photo_stages' => ['Titik nol'],
         ])->assertOk();
         $srFoto = FotoKegiatan::query()->where('absensi_kegiatan_id', (int) $srResp->json('id'))->firstOrFail();
@@ -177,11 +177,41 @@ class AuditorShareAndWatermarkRepairTest extends TestCase
         // Akses langsung foto milik sesi pipa MELEBIHI TARGET -> WAJIB 404!
         $this->get("/audit/{$tokenDefault}/foto/{$pipa3Foto->id}")->assertNotFound();
 
-        // Download PDF Progres Lengkap (SR + Jalur Pipa + Foto Dokumentasi) untuk Auditor -> valid %PDF- + Content-Length
+        // Download PDF Progres Lengkap (Laporan Utama A4 Landscape + Lembar Lampiran Foto A4 Portrait)
         $pdfResp = $this->get("/audit/{$tokenDefault}/pdf-progres-sr");
         $pdfResp->assertOk();
-        $this->assertStringStartsWith('%PDF-', (string) $pdfResp->getContent());
+        $pdfBytes = (string) $pdfResp->getContent();
+        $this->assertStringStartsWith('%PDF-', $pdfBytes);
         $this->assertGreaterThan(1000, (int) $pdfResp->headers->get('content-length'));
+
+        // Verifikasi struktur PDF gabungan: halaman awal Landscape (W > H), lembar lampiran foto Portrait (H > W)!
+        $parsedPdf = (new \Smalot\PdfParser\Parser())->parseContent($pdfBytes);
+        $pdfPages = $parsedPdf->getPages();
+        $this->assertGreaterThanOrEqual(2, count($pdfPages));
+
+        $hasLandscapePage = false;
+        $hasPortraitAttachmentPage = false;
+        $allPdfText = '';
+        foreach ($pdfPages as $pg) {
+            $box = $pg->getDetails()['MediaBox'] ?? [];
+            $text = $pg->getText();
+            $allPdfText .= "\n" . $text;
+            if (count($box) === 4) {
+                $pgW = (float) $box[2] - (float) $box[0];
+                $pgH = (float) $box[3] - (float) $box[1];
+                if ($pgW > $pgH) {
+                    $hasLandscapePage = true;
+                } elseif ($pgH > $pgW) {
+                    $hasPortraitAttachmentPage = true;
+                }
+            }
+        }
+        $this->assertTrue($hasLandscapePage, 'Laporan utama PDF harus berorientasi Landscape.');
+        $this->assertTrue($hasPortraitAttachmentPage, 'Lembar lampiran foto PDF harus berorientasi Portrait.');
+        $this->assertStringContainsString('LAMPIRAN DOKUMENTASI FOTO PEKERJAAN', $allPdfText);
+        $this->assertStringContainsString('Jalur Utama Segmen 1', $allPdfText);
+        $this->assertStringNotContainsString('Segmen Tambahan Swadaya Kelebihan', $allPdfText);
+        $this->assertStringNotContainsString($petugas->nama, $allPdfText);
 
         // 6. Admin membuat link auditor DENGAN opsi include_excess_pipa = true + cek tombol progress bar di halaman Admin
         $admin = User::query()->firstOrFail();
