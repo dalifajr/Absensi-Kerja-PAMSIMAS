@@ -190,7 +190,13 @@ class AuditorShareService
             )
             ->count();
 
-        // 4. Filter tab & pencarian
+        // 4. Navigasi 2 menu Auditor ('dashboard' | 'pekerjaan') & filter sub-tab
+        $rawView = (string) $request->query('view', '');
+        $hasWorkFilter = $request->hasAny(['tab', 'q', 'status', 'jenis', 'penerima_page', 'pekerjaan_page']);
+        $view = in_array($rawView, ['dashboard', 'pekerjaan'], true)
+            ? $rawView
+            : ($hasWorkFilter ? 'pekerjaan' : 'dashboard');
+
         $tab = in_array($request->query('tab'), ['penerima', 'pekerjaan'], true)
             ? (string) $request->query('tab')
             : 'penerima';
@@ -261,6 +267,7 @@ class AuditorShareService
                 'total_foto' => $totalFotoAllowed,
             ],
             'pipeCappedMeters' => $pipeClass['session_capped_meters'],
+            'view' => $view,
             'tab' => $tab,
             'search' => $search,
             'status' => $status,

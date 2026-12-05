@@ -52,6 +52,7 @@ class RekapPetugasController extends Controller
         return response($pdfBinary, 200, [
             'Content-Type' => 'application/pdf',
             'Content-Disposition' => "{$disposition}; filename=\"{$filename}\"",
+            'Content-Length' => (string) strlen($pdfBinary),
         ]);
     }
 

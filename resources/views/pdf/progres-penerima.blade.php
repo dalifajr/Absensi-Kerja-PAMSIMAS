@@ -2,7 +2,7 @@
 <html lang="id">
 <head>
     <meta charset="utf-8">
-    <title>Laporan Progres Penerima Manfaat SR - {{ $setting->nama_proyek }}</title>
+    <title>Laporan Progres Pekerjaan SR &amp; Jalur Pipa - {{ $setting->nama_proyek }}</title>
     <style>
         @page {
             margin: 13mm 12mm 17mm 12mm;
@@ -34,22 +34,22 @@
             text-transform: uppercase;
         }
         .kop-title {
-            font-size: 12.5pt;
+            font-size: 12.2pt;
             font-weight: bold;
             color: #0b57d0;
             margin: 2px 0;
         }
         .kop-sub {
-            font-size: 8.3pt;
+            font-size: 8.2pt;
             color: #3c4043;
             margin: 0;
         }
         .kop-meta {
             text-align: right;
             vertical-align: top;
-            font-size: 7.8pt;
+            font-size: 7.7pt;
             color: #44474e;
-            width: 220px;
+            width: 225px;
         }
         .doc-tag {
             display: inline-block;
@@ -59,8 +59,20 @@
             padding: 2px 7px;
             border-radius: 3px;
             font-weight: bold;
-            font-size: 7.3pt;
+            font-size: 7.2pt;
             margin-bottom: 4px;
+        }
+        .section-heading {
+            font-size: 10.2pt;
+            font-weight: bold;
+            color: #0842a0;
+            border-left: 3.5px solid #0b57d0;
+            padding: 3px 0 3px 8px;
+            margin: 12px 0 8px;
+            background: #f4f7fc;
+        }
+        .page-break {
+            page-break-before: always;
         }
         .meta-table {
             width: 100%;
@@ -68,20 +80,20 @@
             margin-bottom: 10px;
         }
         .meta-table td {
-            padding: 5.5px 8px;
+            padding: 5.5px 7px;
             background: #f4f7fc;
             border: 1px solid #d3e3fd;
             vertical-align: top;
-            width: 20%;
+            width: 16.66%;
         }
         .meta-label {
-            font-size: 6.8pt;
+            font-size: 6.5pt;
             color: #44474e;
             text-transform: uppercase;
             font-weight: bold;
         }
         .meta-value {
-            font-size: 10.5pt;
+            font-size: 10pt;
             font-weight: bold;
             color: #0b57d0;
             margin-top: 2px;
@@ -107,13 +119,13 @@
             text-align: left;
             padding: 5px 4.5px;
             border: 1px solid #bfd3f2;
-            font-size: 7.2pt;
+            font-size: 7.1pt;
         }
         table.data td {
             padding: 4.2px 4.5px;
             border: 1px solid #d8dee6;
             vertical-align: middle;
-            font-size: 7.5pt;
+            font-size: 7.4pt;
         }
         table.data tbody tr:nth-child(even) {
             background: #f9fbfe;
@@ -122,11 +134,11 @@
             background: #edf2fa;
             font-weight: bold;
             border-top: 2px solid #0b57d0;
-            font-size: 7.6pt;
+            font-size: 7.5pt;
         }
         .text-center { text-align: center; }
         .text-right { text-align: right; }
-        .muted { color: #6c727a; font-size: 7pt; }
+        .muted { color: #6c727a; font-size: 6.9pt; }
         .chk-ok {
             color: #137333;
             font-weight: bold;
@@ -139,7 +151,7 @@
             display: inline-block;
             padding: 1.5px 5px;
             border-radius: 3px;
-            font-size: 6.9pt;
+            font-size: 6.8pt;
             font-weight: bold;
         }
         .badge-selesai { background: #e6f4ea; color: #137333; }
@@ -149,10 +161,59 @@
             padding: 5px 8px;
             background: #f8f9fa;
             border: 1px solid #dde1e7;
-            font-size: 7.2pt;
+            font-size: 7.1pt;
             color: #44474e;
             margin-bottom: 10px;
             page-break-inside: avoid;
+        }
+        .gallery-group-header {
+            background: #edf2fa;
+            border: 1px solid #bfd3f2;
+            padding: 5px 8px;
+            margin: 10px 0 6px;
+            page-break-after: avoid;
+        }
+        .gallery-group-title {
+            font-size: 8.6pt;
+            font-weight: bold;
+            color: #0842a0;
+        }
+        .gallery-group-meta {
+            font-size: 7.1pt;
+            color: #44474e;
+            margin-top: 1px;
+        }
+        table.photo-row-table {
+            width: 100%;
+            border-collapse: separate;
+            border-spacing: 6px 4px;
+            margin-bottom: 4px;
+            page-break-inside: avoid;
+        }
+        table.photo-row-table td {
+            width: 33.33%;
+            vertical-align: top;
+            border: 1px solid #d8dee6;
+            background: #ffffff;
+            padding: 4px;
+        }
+        table.photo-row-table td.empty-slot {
+            border: none;
+            background: transparent;
+        }
+        .pdf-photo-img {
+            width: 100%;
+            max-height: 155px;
+            object-fit: contain;
+            display: block;
+            margin: 0 auto 4px;
+            background: #0f172a;
+        }
+        .pdf-photo-caption {
+            font-size: 7pt;
+            color: #191c20;
+            text-align: center;
+            line-height: 1.25;
         }
         .sign-table {
             width: 100%;
@@ -173,22 +234,26 @@
     </style>
 </head>
 <body>
+    @php
+        $totalFotoAll = ($summary['total_foto'] ?? 0) + ($pipaSummary['total_foto'] ?? 0);
+    @endphp
+
     <div class="kop">
         <table class="kop-table">
             <tr>
                 <td>
                     <div class="kop-org">{{ $setting->nama_proyek }}</div>
-                    <div class="kop-title">LAPORAN REALISASI &amp; MATRIKS PROGRES PENERIMA MANFAAT SR</div>
+                    <div class="kop-title">LAPORAN PROGRES PEKERJAAN SR &amp; JALUR PIPA</div>
                     <p class="kop-sub">
                         Desa {{ $setting->desa_default }}, Kecamatan {{ $setting->kecamatan_default }}
                         @if($filterLabel)
-                            &nbsp;&middot;&nbsp; <strong>Filter: {{ $filterLabel }}</strong>
+                            &nbsp;&middot;&nbsp; <strong>{{ $filterLabel }}</strong>
                         @endif
                     </p>
                 </td>
                 <td class="kop-meta">
-                    <div class="doc-tag">DOKUMEN PROGRES SR</div>
-                    <div>Total Data: <strong>{{ $summary['total_rows'] }} Penerima</strong></div>
+                    <div class="doc-tag">{{ $withPhotos ? 'PROGRES & DOKUMENTASI FOTO' : 'DOKUMEN PROGRES PROYEK' }}</div>
+                    <div>Penerima SR: <strong>{{ $summary['total_rows'] }}</strong> &middot; Sesi Pipa: <strong>{{ $pipaSummary['total_sessions'] ?? 0 }}</strong></div>
                     <div>Dicetak: {{ $generatedAt->translatedFormat('d M Y, H:i') }} WIB</div>
                 </td>
             </tr>
@@ -198,7 +263,7 @@
     <table class="meta-table">
         <tr>
             <td>
-                <div class="meta-label">Total Penerima</div>
+                <div class="meta-label">Total Penerima SR</div>
                 <div class="meta-value">{{ $summary['total_rows'] }}</div>
                 <div class="muted">Titik Sambungan Rumah</div>
             </td>
@@ -208,22 +273,36 @@
                 <div class="muted">Sudah Serah Terima</div>
             </td>
             <td>
-                <div class="meta-label">Dalam Progres</div>
+                <div class="meta-label">SR Dalam Progres</div>
                 <div class="meta-value" style="color:#b06000;">{{ $summary['progres'] }}</div>
-                <div class="muted">Sedang dikerjakan</div>
+                <div class="muted">Belum: {{ $summary['belum'] }} rumah</div>
             </td>
             <td>
-                <div class="meta-label">Belum Dimulai</div>
-                <div class="meta-value" style="color:#5f6368;">{{ $summary['belum'] }}</div>
-                <div class="muted">Menunggu pengerjaan</div>
-            </td>
-            <td>
-                <div class="meta-label">Rata-rata Progres Tahap</div>
+                <div class="meta-label">Progres Tahap SR</div>
                 <div class="meta-value">{{ $summary['avg_percent'] }}%</div>
-                <div class="muted">{{ $summary['total_tahap_done'] }} / {{ $summary['total_tahap_target'] }} tahap &middot; {{ $summary['total_foto'] }} foto</div>
+                <div class="muted">{{ $summary['total_tahap_done'] }} / {{ $summary['total_tahap_target'] }} tahap</div>
+            </td>
+            <td>
+                <div class="meta-label">Realisasi Jalur Pipa</div>
+                <div class="meta-value" style="color:#00639b;">{{ number_format((float) ($pipaSummary['total_meter'] ?? 0), 1, ',', '.') }} m</div>
+                <div class="muted">
+                    @if(! empty($pipaSummary['target_meter']))
+                        Target {{ number_format((float) $pipaSummary['target_meter'], 0, ',', '.') }} m ({{ $pipaSummary['percent'] ?? 0 }}%)
+                    @else
+                        {{ $pipaSummary['total_sessions'] ?? 0 }} sesi pekerjaan
+                    @endif
+                </div>
+            </td>
+            <td>
+                <div class="meta-label">Total Dokumentasi</div>
+                <div class="meta-value">{{ $totalFotoAll }} Foto</div>
+                <div class="muted">SR: {{ $summary['total_foto'] }} &middot; Pipa: {{ $pipaSummary['total_foto'] ?? 0 }}</div>
             </td>
         </tr>
     </table>
+
+    {{-- BAGIAN 1: MATRIKS PROGRES 6 TAHAPAN SR --}}
+    <div class="section-heading">I. Matriks Progres 6 Tahapan Penerima Manfaat Sambungan Rumah (SR)</div>
 
     <table class="data">
         <thead>
@@ -306,6 +385,142 @@
         <strong>T6</strong> = Serah Terima.
         Tanda <strong style="color:#137333;">&#10003;</strong> berarti tahapan telah terdokumentasi foto lapangan.
     </div>
+
+    {{-- BAGIAN 2: REKAP PEKERJAAN PEMASANGAN JALUR PIPA --}}
+    <div class="section-heading {{ $penerimaList->count() > 10 ? 'page-break' : '' }}">II. Rekap Pekerjaan Pemasangan Jalur Pipa</div>
+
+    <table class="data">
+        <thead>
+            <tr>
+                <th style="width: 24px;" class="text-center">No</th>
+                <th style="width: 72px;" class="text-center">Tanggal</th>
+                <th style="width: 185px;">Segmen / Lokasi Jalur Pipa</th>
+                <th style="width: 34px;" class="text-center">P1</th>
+                <th style="width: 34px;" class="text-center">P2</th>
+                <th style="width: 34px;" class="text-center">P3</th>
+                <th style="width: 72px;" class="text-right">Panjang (m)</th>
+                <th style="width: 38px;" class="text-center">Foto</th>
+                <th>Catatan Lapangan</th>
+            </tr>
+        </thead>
+        <tbody>
+            @forelse($pipaSessions as $idx => $sesi)
+                @php
+                    $stagesSet = array_flip($sesi->allTahap());
+                    $cappedMap = $pipaSummary['capped_meters'] ?? [];
+                    $meterDisplay = array_key_exists((int) $sesi->id, $cappedMap)
+                        ? (float) $cappedMap[(int) $sesi->id]
+                        : ($sesi->panjang_pipa_meter !== null ? (float) $sesi->panjang_pipa_meter : null);
+                @endphp
+                <tr>
+                    <td class="text-center">{{ $idx + 1 }}</td>
+                    <td class="text-center">{{ $sesi->tanggal ? $sesi->tanggal->translatedFormat('d M Y') : '-' }}</td>
+                    <td><strong>{{ $sesi->lokasi_titik ?: 'Jalur Pipa Proyek' }}</strong></td>
+                    @foreach($tahapPipa as $tp)
+                        <td class="text-center">
+                            @if(isset($stagesSet[$tp]))
+                                <span class="chk-ok">&#10003;</span>
+                            @else
+                                <span class="chk-no">-</span>
+                            @endif
+                        </td>
+                    @endforeach
+                    <td class="text-right">
+                        <strong>{{ $meterDisplay !== null ? number_format($meterDisplay, 1, ',', '.') . ' m' : '-' }}</strong>
+                    </td>
+                    <td class="text-center">{{ $sesi->fotoKegiatan->count() }}</td>
+                    <td>{{ $sesi->detail_kegiatan ?: '-' }}</td>
+                </tr>
+            @empty
+                <tr>
+                    <td colspan="9" class="text-center muted">Belum ada catatan pekerjaan pemasangan jalur pipa.</td>
+                </tr>
+            @endforelse
+        </tbody>
+        @if($pipaSessions->isNotEmpty())
+            <tfoot>
+                <tr>
+                    <td colspan="6">
+                        TOTAL REALISASI JALUR PIPA ({{ $pipaSummary['total_sessions'] ?? 0 }} SESI)
+                        @if(! empty($pipaSummary['target_meter']))
+                            — TARGET {{ number_format((float) $pipaSummary['target_meter'], 0, ',', '.') }} M ({{ $pipaSummary['percent'] ?? 0 }}%)
+                        @endif
+                    </td>
+                    <td class="text-right">{{ number_format((float) ($pipaSummary['total_meter'] ?? 0), 1, ',', '.') }} m</td>
+                    <td class="text-center">{{ $pipaSummary['total_foto'] ?? 0 }}</td>
+                    <td></td>
+                </tr>
+            </tfoot>
+        @endif
+    </table>
+
+    <div class="legend-box">
+        <strong>Keterangan Kolom Tahapan Jalur Pipa:</strong>
+        <strong>P1</strong> = Foto sebelum di gali &nbsp;|&nbsp;
+        <strong>P2</strong> = Setelah galian dan pemasangan pipa &nbsp;|&nbsp;
+        <strong>P3</strong> = Penimbunan pipa.
+    </div>
+
+    {{-- BAGIAN 3: LAMPIRAN DOKUMENTASI FOTO PEKERJAAN (GRID RAPI 3 FOTO PER BARIS) --}}
+    @if($withPhotos && (count($pipaPhotoGroups) > 0 || count($srPhotoGroups) > 0))
+        <div class="section-heading page-break">III. Lampiran Dokumentasi Foto Pekerjaan</div>
+
+        @if(count($pipaPhotoGroups) > 0)
+            <div style="font-weight:bold; font-size:9pt; color:#0b57d0; margin:6px 0 4px;">A. Dokumentasi Pemasangan Jalur Pipa ({{ count($pipaPhotoGroups) }} sesi berfoto)</div>
+            @foreach($pipaPhotoGroups as $group)
+                <div class="gallery-group-header">
+                    <div class="gallery-group-title">{{ $group['title'] }}</div>
+                    <div class="gallery-group-meta">{{ $group['meta'] }}</div>
+                </div>
+                @foreach(array_chunk($group['photos'], 3) as $rowPhotos)
+                    <table class="photo-row-table">
+                        <tr>
+                            @foreach($rowPhotos as $photoCard)
+                                <td>
+                                    <img src="{{ $photoCard['data_uri'] }}" alt="{{ $photoCard['stage'] }}" class="pdf-photo-img">
+                                    <div class="pdf-photo-caption">
+                                        <strong>{{ $photoCard['stage'] }}</strong><br>
+                                        <span class="muted">{{ $photoCard['date'] }}</span>
+                                    </div>
+                                </td>
+                            @endforeach
+                            @for($pad = count($rowPhotos); $pad < 3; $pad++)
+                                <td class="empty-slot"></td>
+                            @endfor
+                        </tr>
+                    </table>
+                @endforeach
+            @endforeach
+        @endif
+
+        @if(count($srPhotoGroups) > 0)
+            <div style="font-weight:bold; font-size:9pt; color:#0b57d0; margin:{{ count($pipaPhotoGroups) > 0 ? '14px' : '6px' }} 0 4px;">B. Dokumentasi Pemasangan Sambungan Rumah / SR ({{ count($srPhotoGroups) }} penerima berfoto)</div>
+            @foreach($srPhotoGroups as $group)
+                <div class="gallery-group-header">
+                    <div class="gallery-group-title">{{ $group['title'] }}</div>
+                    <div class="gallery-group-meta">{{ $group['meta'] }}</div>
+                </div>
+                @foreach(array_chunk($group['photos'], 3) as $rowPhotos)
+                    <table class="photo-row-table">
+                        <tr>
+                            @foreach($rowPhotos as $photoCard)
+                                <td>
+                                    <img src="{{ $photoCard['data_uri'] }}" alt="{{ $photoCard['stage'] }}" class="pdf-photo-img">
+                                    <div class="pdf-photo-caption">
+                                        <strong>{{ $photoCard['stage'] }}</strong><br>
+                                        <span class="muted">{{ $photoCard['date'] }}</span>
+                                    </div>
+                                </td>
+                            @endforeach
+                            @for($pad = count($rowPhotos); $pad < 3; $pad++)
+                                <td class="empty-slot"></td>
+                            @endfor
+                        </tr>
+                    </table>
+                @endforeach
+            @endforeach
+        @endif
+    @endif
 
     <table class="sign-table">
         <tr>

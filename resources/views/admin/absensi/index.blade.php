@@ -10,9 +10,21 @@
             <p class="page-subtitle">Ekspor arsip ZIP terkelompok, edit kesalahan input tanpa hapus foto, atau hapus laporan/foto yang tidak sesuai.</p>
         </div>
         <div style="display:flex; gap:6px; flex-wrap:wrap;">
-            <a href="{{ route('admin.ekspor-pekerjaan', ['scope' => 'semua']) }}" class="btn btn-primary btn-sm">Ekspor ZIP (Semua)</a>
-            <a href="{{ route('admin.ekspor-pekerjaan', ['scope' => 'sr']) }}" class="btn btn-tonal btn-sm">ZIP Khusus SR</a>
-            <a href="{{ route('admin.ekspor-pekerjaan', ['scope' => 'pipa']) }}" class="btn btn-outlined btn-sm">ZIP Khusus Pipa</a>
+            <a href="{{ route('admin.ekspor-pekerjaan', ['scope' => 'semua']) }}"
+               data-export-download
+               data-export-title="Mengemas Arsip ZIP (Semua)..."
+               data-export-desc="Menyusun laporan PDF, CSV, dan seluruh foto dokumentasi SR & Jalur Pipa."
+               class="btn btn-primary btn-sm">Ekspor ZIP (Semua)</a>
+            <a href="{{ route('admin.ekspor-pekerjaan', ['scope' => 'sr']) }}"
+               data-export-download
+               data-export-title="Mengemas Arsip ZIP Khusus SR..."
+               data-export-desc="Mengelompokkan foto dan rekap pemasangan Sambungan Rumah ke dalam arsip ZIP."
+               class="btn btn-tonal btn-sm">ZIP Khusus SR</a>
+            <a href="{{ route('admin.ekspor-pekerjaan', ['scope' => 'pipa']) }}"
+               data-export-download
+               data-export-title="Mengemas Arsip ZIP Khusus Pipa..."
+               data-export-desc="Mengelompokkan foto dan rekap pemasangan Jalur Pipa ke dalam arsip ZIP."
+               class="btn btn-outlined btn-sm">ZIP Khusus Pipa</a>
         </div>
     </div>
 

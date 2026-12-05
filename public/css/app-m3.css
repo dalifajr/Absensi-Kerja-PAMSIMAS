@@ -98,24 +98,37 @@ a {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  padding: 0 16px;
+  gap: 10px;
+  padding: 0 12px;
+  overflow: hidden;
 }
 
 .app-brand {
   display: flex;
   align-items: center;
   gap: 10px;
+  flex: 1;
   min-width: 0;
+  overflow: hidden;
   color: var(--on-surface);
   font-weight: 700;
-  font-size: 16px;
+  font-size: 15px;
+}
+
+.app-brand > span,
+.app-brand-text {
+  display: block;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
 }
 
 .app-brand-title {
+  display: block;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  line-height: 1.2;
 }
 
 .app-brand-sub {
@@ -123,7 +136,22 @@ a {
   font-size: 11px;
   font-weight: 500;
   color: var(--on-surface-variant);
-  line-height: 1.1;
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.auditor-role-badge {
+  flex-shrink: 0;
+  white-space: nowrap;
+  font-size: 11px;
+  padding: 4px 9px;
+}
+
+.card,
+.card-tonal {
+  overflow-wrap: anywhere;
 }
 
 .app-shell {

@@ -4,11 +4,12 @@
 
 @section('content')
 @php
+    $activeAuditorView = 'pekerjaan';
     $prog = $penerima->srProgress();
 @endphp
 <div class="stack">
     <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
-        <a href="{{ route('auditor.report', ['token' => $shareLink->token, 'tab' => 'penerima']) }}" class="btn btn-outlined btn-sm">&larr; Kembali ke Laporan</a>
+        <a href="{{ route('auditor.report', ['token' => $shareLink->token, 'view' => 'pekerjaan', 'tab' => 'penerima']) }}" class="btn btn-outlined btn-sm">&larr; Kembali ke Pekerjaan</a>
         <span class="badge badge-{{ $penerima->status }}">{{ $penerima->statusLabel() }}</span>
     </div>
 

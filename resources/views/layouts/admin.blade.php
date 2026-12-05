@@ -113,6 +113,8 @@
     </div>
 </div>
 
+@include('components.download-progress-modal')
+
 <script>
 (function () {
     const openBtn = document.getElementById('openAdminMenuBtn');

@@ -73,13 +73,24 @@ class PekerjaanExportService
                 ->get();
 
             if ($scope === 'semua' || $scope === 'sr') {
+                $pipaForPdf = AbsensiKegiatan::query()
+                    ->with(['fotoKegiatan:id,absensi_kegiatan_id,tahap_pekerjaan'])
+                    ->where('jenis_pekerjaan', AbsensiKegiatan::JENIS_PIPA)
+                    ->orderBy('tanggal')
+                    ->orderBy('id')
+                    ->get();
+
                 $zip->addFromString('01_REKAP_PENERIMA_SR.csv', $this->buildPenerimaCsv($penerimaList));
                 $zip->addFromString(
                     '00_LAPORAN_PROGRES_SR.pdf',
                     $this->pdfService->renderProgresPenerimaPdf(
                         $setting,
                         $penerimaList,
-                        $this->buildPenerimaSummary($penerimaList)
+                        $this->buildPenerimaSummary($penerimaList),
+                        null,
+                        $pipaForPdf,
+                        $this->pdfService->buildPipaSummary($pipaForPdf, $setting),
+                        false
                     )
                 );
             }

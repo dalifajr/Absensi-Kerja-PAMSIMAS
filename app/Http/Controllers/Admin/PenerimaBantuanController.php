@@ -342,6 +342,7 @@ class PenerimaBantuanController extends Controller
         return response($csvContent, 200, [
             'Content-Type' => 'text/csv; charset=UTF-8',
             'Content-Disposition' => "attachment; filename=\"{$filename}\"",
+            'Content-Length' => (string) strlen($csvContent),
         ]);
     }
 
@@ -350,53 +351,32 @@ class PenerimaBantuanController extends Controller
         [$rows, $filterLabel] = $this->queryForExport($request);
         $setting = ProjectSetting::current();
 
-        $totalRows = $rows->count();
-        $selesai = 0;
-        $progres = 0;
-        $belum = 0;
-        $totalTahapDone = 0;
-        $totalFoto = 0;
-        $stageCounts = array_fill_keys(AbsensiKegiatan::TAHAP_SR, 0);
+        $summary = $pdfService->buildProgresPenerimaSummary($rows);
+        $pipaSessions = AbsensiKegiatan::query()
+            ->with(['fotoKegiatan:id,absensi_kegiatan_id,tahap_pekerjaan,file_path'])
+            ->where('jenis_pekerjaan', AbsensiKegiatan::JENIS_PIPA)
+            ->orderBy('tanggal')
+            ->orderBy('id')
+            ->get();
+        $pipaSummary = $pdfService->buildPipaSummary($pipaSessions, $setting);
+        $withPhotos = $request->query('with_photos', '1') !== '0';
 
-        foreach ($rows as $item) {
-            if ($item->status === PenerimaBantuan::STATUS_SELESAI) {
-                $selesai++;
-            } elseif ($item->status === PenerimaBantuan::STATUS_PROGRES) {
-                $progres++;
-            } else {
-                $belum++;
-            }
-
-            $prog = $item->srProgress();
-            $totalTahapDone += $prog['completed_count'];
-            foreach ($prog['completed'] as $stage) {
-                if (isset($stageCounts[$stage])) {
-                    $stageCounts[$stage]++;
-                }
-            }
-            $totalFoto += $item->absensiKegiatan->sum(fn ($k) => $k->fotoKegiatan->count());
-        }
-
-        $totalTahapTarget = $totalRows * count(AbsensiKegiatan::TAHAP_SR);
-        $summary = [
-            'total_rows' => $totalRows,
-            'selesai' => $selesai,
-            'progres' => $progres,
-            'belum' => $belum,
-            'total_tahap_done' => $totalTahapDone,
-            'total_tahap_target' => $totalTahapTarget,
-            'avg_percent' => $totalTahapTarget > 0 ? (int) round(($totalTahapDone / $totalTahapTarget) * 100) : 0,
-            'total_foto' => $totalFoto,
-            'stage_counts' => $stageCounts,
-        ];
-
-        $pdfBinary = $pdfService->renderProgresPenerimaPdf($setting, $rows, $summary, $filterLabel);
-        $filename = 'laporan-progres-penerima-sr-' . now()->format('Y-m-d') . '.pdf';
+        $pdfBinary = $pdfService->renderProgresPenerimaPdf(
+            $setting,
+            $rows,
+            $summary,
+            $filterLabel,
+            $pipaSessions,
+            $pipaSummary,
+            $withPhotos
+        );
+        $filename = 'laporan-progres-sr-pipa-' . now()->format('Y-m-d') . '.pdf';
         $disposition = $request->query('mode') === 'preview' ? 'inline' : 'attachment';
 
         return response($pdfBinary, 200, [
             'Content-Type' => 'application/pdf',
             'Content-Disposition' => "{$disposition}; filename=\"{$filename}\"",
+            'Content-Length' => (string) strlen($pdfBinary),
         ]);
     }
 
@@ -411,8 +391,8 @@ class PenerimaBantuanController extends Controller
         $query = PenerimaBantuan::query()
             ->withCount('absensiKegiatan')
             ->with([
-                'absensiKegiatan:id,penerima_bantuan_id,tahap_pekerjaan,tahapan_pekerjaan',
-                'absensiKegiatan.fotoKegiatan:id,absensi_kegiatan_id,tahap_pekerjaan',
+                'absensiKegiatan' => fn ($q) => $q->select(['id', 'penerima_bantuan_id', 'tanggal', 'tahap_pekerjaan', 'tahapan_pekerjaan'])->orderBy('tanggal')->orderBy('id'),
+                'absensiKegiatan.fotoKegiatan:id,absensi_kegiatan_id,tahap_pekerjaan,file_path',
             ])
             ->search($search);
 

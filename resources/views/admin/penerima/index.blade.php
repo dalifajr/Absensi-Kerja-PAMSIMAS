@@ -10,9 +10,17 @@
             <p class="page-subtitle">Total {{ $counts['semua'] }} penerima aktif ({{ $counts['selesai'] }} selesai, {{ $counts['progres'] }} progres, {{ $counts['belum'] }} belum).</p>
         </div>
         <div style="display:flex; gap:8px; flex-wrap:wrap;">
-            <a href="{{ route('admin.penerima.pdf', array_filter(['q' => $search, 'status' => $status])) }}" class="btn btn-primary btn-sm">Download PDF</a>
+            <a href="{{ route('admin.penerima.pdf', array_filter(['q' => $search, 'status' => $status])) }}"
+               data-export-download
+               data-export-title="Menyiapkan PDF Progres SR & Pipa..."
+               data-export-desc="Menyusun matriks SR, rekap jalur pipa, dan lampiran foto dokumentasi."
+               class="btn btn-primary btn-sm">Download PDF</a>
             <a href="{{ route('admin.penerima.pdf', array_filter(['q' => $search, 'status' => $status, 'mode' => 'preview'])) }}" target="_blank" rel="noopener" class="btn btn-outlined btn-sm">Pratinjau PDF</a>
-            <a href="{{ route('admin.penerima.export', array_filter(['q' => $search, 'status' => $status])) }}" class="btn btn-tonal btn-sm">Export CSV (Excel)</a>
+            <a href="{{ route('admin.penerima.export', array_filter(['q' => $search, 'status' => $status])) }}"
+               data-export-download
+               data-export-title="Menyiapkan File CSV (Excel)..."
+               data-export-desc="Mengekspor data progres penerima manfaat SR ke format spreadsheet CSV."
+               class="btn btn-tonal btn-sm">Export CSV (Excel)</a>
             <a href="{{ route('admin.penerima.import') }}" class="btn btn-outlined btn-sm">Import PDF</a>
         </div>
     </div>

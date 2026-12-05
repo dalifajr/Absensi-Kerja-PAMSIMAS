@@ -126,12 +126,28 @@ class AuditorShareAndWatermarkRepairTest extends TestCase
         // 5. Logout petugas -> uji sebagai AUDITOR (tanpa login apa pun!)
         $this->post('/petugas/logout')->assertRedirect('/petugas/login');
 
-        // Halaman utama Auditor (tab penerima & pekerjaan)
-        $auditMain = $this->get("/audit/{$tokenDefault}?tab=pekerjaan");
-        $auditMain->assertOk()
+        // 5a. Halaman Menu 1 Auditor: Dashboard (default) -> 2 menu navigasi (Dashboard & Pekerjaan), header ringkas, popup download
+        $this->get("/audit/{$tokenDefault}")
+            ->assertOk()
             ->assertSee('Audit Pendamping Tahap 1')
-            ->assertSee('Tampilan Auditor')
+            ->assertSee('auditor-bottom-nav')
+            ->assertSee('Navigasi Auditor')
+            ->assertSee('Dashboard')
+            ->assertSee('Pekerjaan')
             ->assertSee('500,0 m')
+            ->assertSee('downloadProgressModal')
+            ->assertSee('data-export-download')
+            ->assertDontSee($petugas->nama)
+            ->assertDontSee('HOK')
+            ->assertDontSee('Estimasi Dibayarkan')
+            ->assertDontSee('Dana Program HAMP')
+            ->assertDontSee('Input Absen')
+            ->assertDontSee('/petugas/login', false)
+            ->assertDontSee('/admin', false);
+
+        // 5b. Halaman Menu 2 Auditor: Pekerjaan & Foto Dokumentasi
+        $auditWork = $this->get("/audit/{$tokenDefault}?view=pekerjaan&tab=pekerjaan");
+        $auditWork->assertOk()
             ->assertSee('Jalur Utama Segmen 1')
             ->assertSee('Jalur Utama Segmen 2')
             // Sesi pipa melebihi target TIDAK boleh tampil!
@@ -141,16 +157,16 @@ class AuditorShareAndWatermarkRepairTest extends TestCase
             ->assertDontSee('HOK')
             ->assertDontSee('Estimasi Dibayarkan')
             ->assertDontSee('Dana Program HAMP')
-            ->assertDontSee('<nav class="bottom-nav"', false)
             ->assertDontSee('Input Absen')
             ->assertDontSee('/petugas/login', false)
             ->assertDontSee('/admin', false);
 
-        // Detail penerima SR khusus Auditor
+        // Detail penerima SR khusus Auditor (navigasi 2 menu tetap tampil)
         $this->get("/audit/{$tokenDefault}/penerima/{$penerima->id}")
             ->assertOk()
             ->assertSee($penerima->nama)
             ->assertSee('Titik nol')
+            ->assertSee('auditor-bottom-nav')
             ->assertDontSee($petugas->nama)
             ->assertDontSee('HOK');
 
@@ -161,14 +177,26 @@ class AuditorShareAndWatermarkRepairTest extends TestCase
         // Akses langsung foto milik sesi pipa MELEBIHI TARGET -> WAJIB 404!
         $this->get("/audit/{$tokenDefault}/foto/{$pipa3Foto->id}")->assertNotFound();
 
-        // Download PDF Matriks Progres SR untuk Auditor -> valid %PDF-
+        // Download PDF Progres Lengkap (SR + Jalur Pipa + Foto Dokumentasi) untuk Auditor -> valid %PDF- + Content-Length
         $pdfResp = $this->get("/audit/{$tokenDefault}/pdf-progres-sr");
         $pdfResp->assertOk();
         $this->assertStringStartsWith('%PDF-', (string) $pdfResp->getContent());
+        $this->assertGreaterThan(1000, (int) $pdfResp->headers->get('content-length'));
 
-        // 6. Admin membuat link auditor DENGAN opsi include_excess_pipa = true
+        // 6. Admin membuat link auditor DENGAN opsi include_excess_pipa = true + cek tombol progress bar di halaman Admin
         $admin = User::query()->firstOrFail();
         $this->actingAs($admin);
+
+        $this->get('/admin')->assertOk()->assertSee('downloadProgressModal')->assertSee('data-export-download');
+        $this->get('/admin/penerima')->assertOk()->assertSee('data-export-download');
+        $this->get('/admin/absensi')->assertOk()->assertSee('data-export-download');
+        $this->get('/admin/rekap-hok')->assertOk()->assertSee('data-export-download');
+
+        // PDF Progres Admin juga menyertakan Jalur Pipa & Foto Dokumentasi dengan Content-Length
+        $adminPdf = $this->get('/admin/penerima/pdf');
+        $adminPdf->assertOk();
+        $this->assertStringStartsWith('%PDF-', (string) $adminPdf->getContent());
+        $this->assertGreaterThan(1000, (int) $adminPdf->headers->get('content-length'));
 
         $shareIncludeResp = $this->postJson('/petugas/bagikan-auditor', [
             'label' => 'Audit Lengkap Dengan Kelebihan Pipa',
@@ -179,11 +207,16 @@ class AuditorShareAndWatermarkRepairTest extends TestCase
 
         $tokenInclude = (string) $shareIncludeResp->json('link.token');
 
-        // Logout admin, akses link ke-2 sebagai auditor -> sesi kelebihan pipa & fotonya KINI TAMPIL!
+        // Logout admin, akses link ke-2 sebagai auditor -> Dashboard tampil 700,0 m & tab Pekerjaan tampil sesi kelebihan + fotonya!
         $this->post('/admin/logout')->assertRedirect('/petugas/login');
-        $this->get("/audit/{$tokenInclude}?tab=pekerjaan")
+        $this->get("/audit/{$tokenInclude}")
             ->assertOk()
             ->assertSee('700,0 m')
+            ->assertDontSee($petugas->nama)
+            ->assertDontSee('HOK');
+
+        $this->get("/audit/{$tokenInclude}?view=pekerjaan&tab=pekerjaan")
+            ->assertOk()
             ->assertSee('Segmen Tambahan Swadaya Kelebihan')
             ->assertDontSee($petugas->nama)
             ->assertDontSee('HOK');

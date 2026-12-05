@@ -13,7 +13,11 @@
             </p>
         </div>
         <div style="display:flex; gap:8px; flex-wrap:wrap;">
-            <a href="{{ route('petugas.rekap.pdf', ['start_date' => $rekap['start_date'], 'end_date' => $rekap['end_date'], 'jenis' => $rekap['jenis']]) }}" class="btn btn-primary btn-sm">Download PDF</a>
+            <a href="{{ route('petugas.rekap.pdf', ['start_date' => $rekap['start_date'], 'end_date' => $rekap['end_date'], 'jenis' => $rekap['jenis']]) }}"
+               data-export-download
+               data-export-title="Menyiapkan PDF Rekap Absensi..."
+               data-export-desc="Menyusun rekap hari hadir tim dan rincian kegiatan ke dokumen PDF."
+               class="btn btn-primary btn-sm">Download PDF</a>
             <a href="{{ route('petugas.rekap.pdf', ['start_date' => $rekap['start_date'], 'end_date' => $rekap['end_date'], 'jenis' => $rekap['jenis'], 'mode' => 'preview']) }}" target="_blank" rel="noopener" class="btn btn-outlined btn-sm">Pratinjau PDF</a>
         </div>
     </div>

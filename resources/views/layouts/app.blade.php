@@ -101,6 +101,8 @@
     <p id="lightboxCaption" style="color:#ffffff; margin:12px 0 0; font-size:14px; text-align:center;"></p>
 </div>
 
+@include('components.download-progress-modal')
+
 <script>
 (function () {
     const box = document.getElementById('photoLightbox');

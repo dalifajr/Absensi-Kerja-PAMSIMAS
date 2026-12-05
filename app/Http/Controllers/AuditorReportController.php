@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\AbsensiKegiatan;
 use App\Models\AuditorShareLink;
 use App\Models\FotoKegiatan;
 use App\Models\PenerimaBantuan;
@@ -57,6 +58,7 @@ class AuditorReportController extends Controller
             'setting' => ProjectSetting::current(),
             'shareLink' => $link,
             'penerima' => $penerima,
+            'activeAuditorView' => 'pekerjaan',
         ]);
     }
 
@@ -81,8 +83,12 @@ class AuditorReportController extends Controller
         abort(404);
     }
 
-    public function exportSrPdf(string $token, Request $request, RekapPdfService $pdfService): Response
-    {
+    public function exportSrPdf(
+        string $token,
+        Request $request,
+        RekapPdfService $pdfService,
+        AuditorShareService $shareService
+    ): Response {
         $link = $this->resolveUsableLink($token);
         abort_unless($link !== null, 404);
 
@@ -90,22 +96,49 @@ class AuditorReportController extends Controller
         $penerimaList = PenerimaBantuan::query()
             ->withCount('absensiKegiatan')
             ->with([
-                'absensiKegiatan:id,penerima_bantuan_id,tahap_pekerjaan,tahapan_pekerjaan',
-                'absensiKegiatan.fotoKegiatan:id,absensi_kegiatan_id,tahap_pekerjaan',
+                'absensiKegiatan' => fn ($q) => $q->orderBy('tanggal')->orderBy('id'),
+                'absensiKegiatan.fotoKegiatan:id,absensi_kegiatan_id,tahap_pekerjaan,file_path',
             ])
             ->orderByRaw('CASE WHEN no_urut_pdf IS NULL THEN 1 ELSE 0 END')
             ->orderBy('no_urut_pdf')
             ->orderBy('nama')
             ->get();
 
+        // Sertakan pekerjaan Jalur Pipa sesuai pengaturan tautan auditor (include_excess_pipa) & bebas data petugas
+        $pipeClass = $shareService->classifyPipeSessions($setting);
+        $excludedIds = $shareService->excludedActivityIds($link, $pipeClass);
+        $pipaSessions = AbsensiKegiatan::query()
+            ->with(['fotoKegiatan:id,absensi_kegiatan_id,tahap_pekerjaan,file_path'])
+            ->where('jenis_pekerjaan', AbsensiKegiatan::JENIS_PIPA)
+            ->when(count($excludedIds) > 0, fn ($q) => $q->whereNotIn('id', $excludedIds))
+            ->orderBy('tanggal')
+            ->orderBy('id')
+            ->get();
+
         $summary = $pdfService->buildProgresPenerimaSummary($penerimaList);
-        $pdfBinary = $pdfService->renderProgresPenerimaPdf($setting, $penerimaList, $summary, 'Laporan Auditor');
-        $filename = 'laporan-progres-sr-' . now()->format('Y-m-d') . '.pdf';
+        $pipaSummary = $pdfService->buildPipaSummary(
+            $pipaSessions,
+            $setting,
+            $link->include_excess_pipa ? null : $pipeClass['session_capped_meters']
+        );
+        $withPhotos = $request->query('with_photos', '1') !== '0';
+
+        $pdfBinary = $pdfService->renderProgresPenerimaPdf(
+            $setting,
+            $penerimaList,
+            $summary,
+            'Laporan Auditor',
+            $pipaSessions,
+            $pipaSummary,
+            $withPhotos
+        );
+        $filename = 'laporan-progres-pekerjaan-' . now()->format('Y-m-d') . '.pdf';
         $disposition = $request->query('mode') === 'preview' ? 'inline' : 'attachment';
 
         return response($pdfBinary, 200, [
             'Content-Type' => 'application/pdf',
             'Content-Disposition' => "{$disposition}; filename=\"{$filename}\"",
+            'Content-Length' => (string) strlen($pdfBinary),
             'X-Robots-Tag' => 'noindex, nofollow',
         ]);
     }
