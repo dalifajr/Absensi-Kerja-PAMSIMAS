@@ -1101,3 +1101,185 @@ tfoot .sticky-col {
     break-inside: avoid;
   }
 }
+
+/* ============================================================================
+   Material Design 3 Expressive Motion & Cross-Document View Transitions
+   ============================================================================ */
+@view-transition {
+  navigation: auto;
+}
+
+.app-topbar {
+  view-transition-name: app-topbar;
+}
+
+.bottom-nav {
+  view-transition-name: bottom-nav;
+}
+
+.sticky-action-bar {
+  view-transition-name: sticky-action-bar;
+}
+
+::view-transition-old(root) {
+  animation: 150ms cubic-bezier(0.4, 0, 1, 1) both m3FadeOut;
+}
+
+::view-transition-new(root) {
+  animation: 220ms var(--motion-standard) both m3PageEnter;
+}
+
+::view-transition-old(app-topbar),
+::view-transition-new(app-topbar),
+::view-transition-old(bottom-nav),
+::view-transition-new(bottom-nav),
+::view-transition-old(sticky-action-bar),
+::view-transition-new(sticky-action-bar) {
+  animation: none;
+}
+
+@keyframes m3FadeOut {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+
+@keyframes m3PageEnter {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes m3StepEnter {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes m3ModalPop {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes m3SheetUp {
+  from {
+    opacity: 0;
+    transform: translateY(28px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes m3PillPop {
+  from {
+    transform: scaleX(0.75);
+    opacity: 0.7;
+  }
+  to {
+    transform: scaleX(1);
+    opacity: 1;
+  }
+}
+
+.app-main > .stack,
+.admin-main > .stack {
+  animation: 220ms var(--motion-standard) both m3PageEnter;
+}
+
+.step-animate-in {
+  animation: 220ms var(--motion-standard) both m3StepEnter;
+}
+
+.card,
+.card-tonal,
+.check-card,
+.chip,
+.segmented-tab,
+.sidebar-link {
+  transition:
+    background-color 160ms var(--motion-standard),
+    border-color 160ms var(--motion-standard),
+    color 160ms var(--motion-standard),
+    transform 120ms ease;
+}
+
+a.card:active,
+button.check-card:active,
+label.check-card:active,
+.chip:active,
+.segmented-tab:active {
+  transform: scale(0.985);
+}
+
+.bottom-nav-item.is-active .bottom-nav-pill {
+  animation: 200ms var(--motion-standard) both m3PillPop;
+}
+
+.progress-fill {
+  transition: width 360ms var(--motion-standard), background-color 220ms ease;
+}
+
+#pillStep1,
+#pillStep2,
+#pillStep3 {
+  transition: background-color 240ms var(--motion-standard);
+}
+
+.photo-stage-item,
+.photo-thumb-card {
+  animation: 200ms var(--motion-standard) both m3ModalPop;
+}
+
+details[open] > *:not(summary) {
+  animation: 180ms var(--motion-standard) both m3StepEnter;
+}
+
+.sheet-backdrop {
+  animation: 180ms ease both m3PageEnter;
+}
+
+.sheet-panel {
+  animation: 240ms var(--motion-standard) both m3SheetUp;
+}
+
+#auditorShareModal > .card,
+#downloadProgressModal > .card,
+#uploadOverlay > .card {
+  animation: 200ms var(--motion-standard) both m3ModalPop;
+}
+
+#photoLightbox img {
+  animation: 180ms var(--motion-standard) both m3ModalPop;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  @view-transition {
+    navigation: none;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

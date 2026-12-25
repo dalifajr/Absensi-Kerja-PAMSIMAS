@@ -37,7 +37,7 @@
             <span class="badge badge-{{ $penerima->status }}">{{ $penerima->statusLabel() }}</span>
         </div>
 
-        {{-- Progress Persentase & Checklist 6 Tahap SR --}}
+        {{-- Progress Persentase & Checklist 5 Tahap SR --}}
         <div class="card-tonal" style="margin-top:14px;">
             <div style="display:flex; justify-content:space-between; align-items:baseline; gap:8px; margin-bottom:6px;">
                 <strong style="font-size:14px;">Progres Tahapan SR ({{ $prog['completed_count'] }}/{{ $prog['total'] }})</strong>

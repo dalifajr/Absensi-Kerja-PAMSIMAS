@@ -1,4 +1,6 @@
-@php($showBottomNav = false)
+@php
+    $showBottomNav = false;
+@endphp
 @extends('layouts.app')
 
 @section('title', 'Lanjutkan Pekerjaan - HAMP 2026')
@@ -84,7 +86,9 @@
     </section>
 
     {{-- Foto yang Sudah Diunggah pada Sesi Ini --}}
-    @php($canDeleteTodayPhoto = $absensi->isBerjalan() && $absensi->isToday() && $absensi->fotoKegiatan->count() > 1)
+    @php
+        $canDeleteTodayPhoto = $absensi->isBerjalan() && $absensi->isToday() && $absensi->fotoKegiatan->count() > 1;
+    @endphp
     <section class="card">
         <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px; flex-wrap:wrap;">
             <h2 class="section-title" style="margin:0;">Foto Tersimpan di Sesi Ini ({{ $absensi->fotoKegiatan->count() }})</h2>
@@ -97,9 +101,12 @@
         @else
             <div class="photo-grid">
                 @foreach($absensi->fotoKegiatan as $foto)
-                    @php($capStage = $foto->tahap_pekerjaan ?: $absensi->tahap_pekerjaan)
+                    @php
+                        $capStage = $foto->tahap_pekerjaan ?: $absensi->tahap_pekerjaan;
+                        $capText = ($absensi->penerimaBantuan?->nama ?? $absensi->jenisLabel()) . ($capStage ? ' - ' . $capStage : '');
+                    @endphp
                     <div class="photo-thumb-card">
-                        <img src="{{ $foto->url() }}" alt="Foto tersimpan" loading="lazy" style="cursor:pointer;" onclick="window.openPhotoLightbox('{{ $foto->url() }}', '{{ addslashes(($absensi->penerimaBantuan?->nama ?? $absensi->jenisLabel()) . ($capStage ? ' - ' . $capStage : '')) }}')">
+                        <img src="{{ $foto->url() }}" alt="Foto tersimpan" loading="lazy" style="cursor:pointer;" data-lightbox-src="{{ $foto->url() }}" data-lightbox-caption="{{ $capText }}">
                         @if($capStage)
                             <span style="position:absolute; left:6px; bottom:6px; right:6px; background:rgba(15,23,42,0.82); color:#fff; font-size:11px; font-weight:700; padding:3px 6px; border-radius:6px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">{{ $capStage }}</span>
                         @endif
@@ -186,7 +193,9 @@
             </summary>
             <div class="grid-2" style="margin-top:12px;">
                 @foreach($petugasList as $p)
-                    @php($isChecked = in_array($p->id, $attachedPetugasIds, true))
+                    @php
+                        $isChecked = in_array($p->id, $attachedPetugasIds, true);
+                    @endphp
                     <label class="check-card petugas-card {{ $isChecked ? 'is-selected' : '' }}">
                         <input type="checkbox" name="petugas_ids[]" value="{{ $p->id }}" class="petugas-checkbox" {{ $isChecked ? 'checked' : '' }}>
                         <div style="min-width:0;">
@@ -247,7 +256,7 @@
     const APPEND_URL = @json(route('petugas.absensi.append', $absensi));
     const STAGE_OPTIONS = @json($stageOptions);
     const EXISTING_STAGES = @json($completedStages);
-    const SR_PREREQ = STAGE_OPTIONS.slice(0, 5);
+    const SR_PREREQ = STAGE_OPTIONS.slice(0, -1);
     const SERAH_TERIMA = 'Serah Terima';
 
     let processedPhotos = [];
@@ -314,12 +323,12 @@
             if (canSelectSerahTerima()) {
                 lockEl.style.background = 'var(--tertiary-container)';
                 lockEl.style.color = 'var(--on-tertiary-container)';
-                lockEl.textContent = 'Tahap 1–5 sudah lengkap. Tahap 6 (Serah Terima) sudah terbuka.';
+                lockEl.textContent = 'Tahap 1–4 sudah lengkap. Tahap 5 (Serah Terima) sudah terbuka.';
             } else {
                 const missing = SR_PREREQ.filter((s) => !merged.includes(s));
                 lockEl.style.background = 'var(--warning-container)';
                 lockEl.style.color = 'var(--on-warning-container)';
-                lockEl.textContent = `Tahap 6 (Serah Terima) terkunci sebelum tahap 1–5 lengkap. Belum ada: ${missing.join(', ')}.`;
+                lockEl.textContent = `Tahap 5 (Serah Terima) terkunci sebelum tahap 1–4 lengkap. Belum ada: ${missing.join(', ')}.`;
             }
         } else {
             badgeEl.textContent = `${merged.length}/${STAGE_OPTIONS.length} tahap tercatat`;
@@ -413,7 +422,7 @@
         for (let i = 0; i < processedPhotos.length; i++) {
             if (processedPhotos[i].stage === SERAH_TERIMA && !canSelectSerahTerima(i)) {
                 const fallbackStage = pickNextStage();
-                showError(`Tahap Serah Terima dikunci kembali karena dokumentasi tahap 1–5 belum lengkap. Foto baru #${i + 1} dipindahkan ke "${fallbackStage}".`);
+                showError(`Tahap Serah Terima dikunci kembali karena dokumentasi tahap 1–4 belum lengkap. Foto baru #${i + 1} dipindahkan ke "${fallbackStage}".`);
                 await rewatermarkAt(i, fallbackStage, true);
                 break;
             }
@@ -424,7 +433,7 @@
         const item = processedPhotos[index];
         if (!item) return;
         if (JENIS === 'sr' && newStage === SERAH_TERIMA && !canSelectSerahTerima(index)) {
-            showError('Tahap Serah Terima belum terbuka sebelum tahap 1–5 lengkap.');
+            showError('Tahap Serah Terima belum terbuka sebelum tahap 1–4 lengkap.');
             renderPreviews();
             return;
         }

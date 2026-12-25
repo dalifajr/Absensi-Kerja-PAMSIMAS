@@ -1,6 +1,14 @@
 tolong cek bug pada perubahan terakhir dengan teliti.
 
-saya penasaran apa perlakukan pekerjaan ketika pekerja melakukan pekerjaan SR, dan jika dalam satu hari pekerja dapat melakukan pemasangan 5 titik SR, bagaimana perlakuan pekerjaan tersebut pada menu tab foto pekerjaan?
+saya ingin simplifikasi pada detail pekerjaan sr. tolong digabung saja penggalian pipa sr dengan pemasangan sr menjadi satu pilihan dropdown. lalu tolong foto yang sudah terlanjur menggunakan list yang lama untuk disesuaikan dengan perubahan terbaru.
+
+kemudian. periksa alur imput dokumentasi jika ada pada hari ini, tim pekerja bisa melakukan pemasangan lebih dari 1 titik. karena saya rasa banyak alur yang tidak penting yang harus dibuka dulu.
+
+periksa alur input absen, alur input dokumentasi sr, alur jika input lebih dari satu pekerjaan pada hari yang sama, dan lain-lain.
+
+saya ingin agar pekerjaan yang belum saya centang selesai hari ini dapat tertutup otomatis pada akhir hari 23.59.
+
+tambahkan animasi transisi agar aplikasi tidak terasa kaku.
 
 BACA!!! CATATAN UNTUK KAMU:
 - selalu memberikan /plan ke saya untuk saya review terlebih dahulu.

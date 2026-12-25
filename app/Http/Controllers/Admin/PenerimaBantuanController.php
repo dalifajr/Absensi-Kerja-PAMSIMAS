@@ -265,8 +265,7 @@ class PenerimaBantuanController extends Controller
             'Kecamatan',
             'Titik Nol',
             'Pemasangan Klem Seadel',
-            'Penggalian Pipa SR',
-            'Pemasangan Rangkaian SR',
+            'Penggalian dan Pemasangan SR',
             'Pengecoran',
             'Serah Terima',
             'Progress SR (%)',
@@ -320,7 +319,6 @@ class PenerimaBantuanController extends Controller
             '',
             '',
             'TOTAL KESELURUHAN (' . $rows->count() . ' Penerima)',
-            '',
             '',
             '',
             '',
@@ -411,6 +409,6 @@ class PenerimaBantuanController extends Controller
             ->orderBy('nama')
             ->get();
 
-        return [$rows, count($filters) ? implode(' & ', $filters) : null];
+        return [$rows, count($filters) ? 'Filter SR: ' . implode(' & ', $filters) : null];
     }
 }

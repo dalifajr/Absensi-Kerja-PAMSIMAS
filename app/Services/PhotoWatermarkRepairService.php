@@ -43,20 +43,28 @@ class PhotoWatermarkRepairService
             })
             ->count();
 
+        $photosMergedSr = FotoKegiatan::query()
+            ->where(function ($q) {
+                $q->where('tahap_pekerjaan', AbsensiKegiatan::TAHAP_SR_GALIAN_PASANG)
+                    ->orWhereIn('tahap_pekerjaan', array_keys(AbsensiKegiatan::LEGACY_TAHAP_SR_MAP));
+            })
+            ->count();
+
         $photosTotal = FotoKegiatan::query()->count();
 
         return [
             'absensi_marga_mulya' => $absensiMarga,
             'penerima_marga_mulya' => $penerimaMarga,
             'photos_affected' => $photosAffected,
+            'photos_merged_sr' => $photosMergedSr,
             'photos_total' => $photosTotal,
         ];
     }
 
     /**
-     * Jalankan perbaikan alamat database & render ulang watermark foto lama yang sudah terupload.
+     * Jalankan perbaikan alamat database, penyelarasan tahap SR gabungan, & render ulang watermark foto lama.
      *
-     * @param  string  $scope  'affected' (yang mengandung Marga Mulya / punya GPS) atau 'all' (semua foto)
+     * @param  string  $scope  'affected' (Marga Mulya / ber-GPS), 'merged-sr' (tahap SR gabungan baru), atau 'all' (semua foto)
      * @return array{
      *   db_absensi_updated: int,
      *   db_penerima_updated: int,
@@ -74,6 +82,11 @@ class PhotoWatermarkRepairService
     ): array {
         $setting = ProjectSetting::current();
 
+        // Pastikan nama tahap SR lama di DB ikut terpetakan ke tahap gabungan terbaru sebelum render watermark
+        if (! $dryRun) {
+            $this->normalizeLegacySrStagesInDb($singleKegiatanId);
+        }
+
         // Kumpulkan ID foto yang perlu diperbaiki SEBELUM membersihkan kata "Marga Mulya" di DB
         $photoQuery = FotoKegiatan::query()
             ->with(['kegiatan.penerimaBantuan:id,nama,lokasi_titik'])
@@ -81,6 +94,11 @@ class PhotoWatermarkRepairService
 
         if ($singleKegiatanId !== null) {
             $photoQuery->where('absensi_kegiatan_id', $singleKegiatanId);
+        } elseif ($scope === 'merged-sr') {
+            $photoQuery->where(function ($q) {
+                $q->where('tahap_pekerjaan', AbsensiKegiatan::TAHAP_SR_GALIAN_PASANG)
+                    ->orWhereIn('tahap_pekerjaan', array_keys(AbsensiKegiatan::LEGACY_TAHAP_SR_MAP));
+            });
         } elseif ($scope !== 'all') {
             $photoQuery->whereHas('kegiatan', function ($q) {
                 $q->whereRaw("LOWER(COALESCE(lokasi_titik, '')) LIKE ?", ['%marga%mulya%'])
@@ -191,6 +209,37 @@ class PhotoWatermarkRepairService
         ];
     }
 
+    private function normalizeLegacySrStagesInDb(?int $singleKegiatanId = null): void
+    {
+        $legacyNames = array_keys(AbsensiKegiatan::LEGACY_TAHAP_SR_MAP);
+        $mergedName = AbsensiKegiatan::TAHAP_SR_GALIAN_PASANG;
+
+        $fotoQuery = FotoKegiatan::query()->whereIn('tahap_pekerjaan', $legacyNames);
+        if ($singleKegiatanId !== null) {
+            $fotoQuery->where('absensi_kegiatan_id', $singleKegiatanId);
+        }
+        $fotoQuery->update(['tahap_pekerjaan' => $mergedName]);
+
+        $kegQuery = AbsensiKegiatan::query()->where('jenis_pekerjaan', AbsensiKegiatan::JENIS_SR);
+        if ($singleKegiatanId !== null) {
+            $kegQuery->where('id', $singleKegiatanId);
+        }
+
+        foreach ($kegQuery->get() as $keg) {
+            $rawStages = is_array($keg->tahapan_pekerjaan) ? $keg->tahapan_pekerjaan : [];
+            $hasLegacy = in_array($keg->tahap_pekerjaan, $legacyNames, true)
+                || count(array_intersect($rawStages, $legacyNames)) > 0;
+
+            if ($hasLegacy) {
+                $normalized = $keg->allTahap();
+                $keg->update([
+                    'tahap_pekerjaan' => $normalized[0] ?? $mergedName,
+                    'tahapan_pekerjaan' => $normalized,
+                ]);
+            }
+        }
+    }
+
     /**
      * Deteksi panel watermark lama (garis aksen biru #60a5fa), backup foto, lalu gambar ulang
      * panel watermark dengan alamat Desa Tanjung Makmur yang bersih memakai PHP GD + FreeType.
@@ -262,7 +311,8 @@ class PhotoWatermarkRepairService
 
             // Susun teks watermark bersih sesuai data kegiatan & pengaturan proyek
             $jenisLabel = $kegiatan->isSr() ? 'PEMASANGAN SR' : 'PEMASANGAN JALUR PIPA';
-            $tahap = trim((string) ($foto->tahap_pekerjaan ?: $kegiatan->tahap_pekerjaan ?: ''));
+            $rawTahap = $foto->tahap_pekerjaan ?: $kegiatan->tahap_pekerjaan;
+            $tahap = trim((string) (AbsensiKegiatan::normalizeStageName($rawTahap, $kegiatan->jenis_pekerjaan) ?? ''));
             $headerText = 'HAMP PAMSIMAS 2026 | ' . $jenisLabel . ($tahap !== '' ? ' - ' . $tahap : '');
 
             $bodyTexts = [];

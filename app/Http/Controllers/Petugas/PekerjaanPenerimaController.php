@@ -68,9 +68,33 @@ class PekerjaanPenerimaController extends Controller
             });
         }
 
-        $pekerjaanList = $pekerjaanQuery
-            ->paginate(15, ['*'], 'pekerjaan_page')
+        $pekerjaanList = (clone $pekerjaanQuery)
+            ->paginate(20, ['*'], 'pekerjaan_page')
             ->withQueryString();
+
+        // Hitung total harian sebenarnya untuk tanggal-tanggal yang tampil pada halaman ini (anti-potong paginasi)
+        $datesOnPage = $pekerjaanList->getCollection()
+            ->map(fn (AbsensiKegiatan $k) => $k->tanggal->toDateString())
+            ->unique()
+            ->values()
+            ->all();
+
+        $dailyTotalsByDate = [];
+        if (count($datesOnPage) > 0) {
+            $dayRows = (clone $pekerjaanQuery)
+                ->whereIn('tanggal', $datesOnPage)
+                ->withCount('fotoKegiatan')
+                ->get(['id', 'tanggal', 'jenis_pekerjaan']);
+
+            foreach ($dayRows->groupBy(fn (AbsensiKegiatan $k) => $k->tanggal->toDateString()) as $dKey => $items) {
+                $dailyTotalsByDate[$dKey] = [
+                    'sr' => $items->where('jenis_pekerjaan', AbsensiKegiatan::JENIS_SR)->count(),
+                    'pipa' => $items->where('jenis_pekerjaan', AbsensiKegiatan::JENIS_PIPA)->count(),
+                    'foto' => (int) $items->sum('foto_kegiatan_count'),
+                    'total' => $items->count(),
+                ];
+            }
+        }
 
         // Hitung progres kumulatif rumah SR untuk seluruh penerima yang muncul pada halaman tab Pekerjaan (tanpa N+1)
         $srPenerimaIdsOnPage = $pekerjaanList->getCollection()
@@ -137,6 +161,7 @@ class PekerjaanPenerimaController extends Controller
             'tanggal' => $tanggal,
             'penerimaList' => $penerimaList,
             'pekerjaanList' => $pekerjaanList,
+            'dailyTotalsByDate' => $dailyTotalsByDate,
             'srProgressMap' => $srProgressMap,
             'todaySummary' => $todaySummary,
             'counts' => $counts,

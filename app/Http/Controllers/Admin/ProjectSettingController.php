@@ -176,7 +176,7 @@ class ProjectSettingController extends Controller
     public function repairWatermarks(Request $request, PhotoWatermarkRepairService $repairService): RedirectResponse
     {
         $validated = $request->validate([
-            'scope' => ['required', 'in:affected,all'],
+            'scope' => ['required', 'in:affected,merged-sr,all'],
         ]);
 
         @set_time_limit(300);

@@ -24,7 +24,7 @@
 
         <div style="margin-top:12px;">
             <div style="display:flex; justify-content:space-between; font-size:13px; margin-bottom:4px;">
-                <span>Kelengkapan 6 Tahap Dokumentasi SR</span>
+                <span>Kelengkapan {{ $prog['total'] }} Tahap Dokumentasi SR</span>
                 <strong>{{ $prog['percent'] }}% ({{ $prog['completed_count'] }}/{{ $prog['total'] }})</strong>
             </div>
             <div class="progress-track">

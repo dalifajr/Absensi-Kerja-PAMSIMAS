@@ -156,11 +156,11 @@ class AbsensiModerationController extends Controller
 
             $otherStages = $otherActivities->flatMap(fn (AbsensiKegiatan $k) => $k->allTahap())->all();
             $combined = array_unique(array_merge($otherStages, array_values($photoStageMap)));
-            $missing = array_values(array_diff(array_slice(AbsensiKegiatan::TAHAP_SR, 0, 5), $combined));
+            $missing = array_values(array_diff(AbsensiKegiatan::srPrereqStages(), $combined));
 
             if (count($missing) > 0) {
                 throw ValidationException::withMessages([
-                    'photo_stages' => 'Tahap Serah Terima belum bisa dipilih karena tahap 1-5 belum lengkap. Kurang: ' . implode(', ', $missing) . '.',
+                    'photo_stages' => 'Tahap Serah Terima belum bisa dipilih karena tahap 1-4 belum lengkap. Kurang: ' . implode(', ', $missing) . '.',
                 ]);
             }
         }

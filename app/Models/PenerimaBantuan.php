@@ -112,20 +112,23 @@ class PenerimaBantuan extends Model
             : $this->absensiKegiatan()->with('fotoKegiatan:id,absensi_kegiatan_id,tahap_pekerjaan')->get();
 
         foreach ($activities as $k) {
-            if (is_string($k->tahap_pekerjaan) && in_array($k->tahap_pekerjaan, $validStages, true)) {
-                $recorded[] = $k->tahap_pekerjaan;
+            $normMain = AbsensiKegiatan::normalizeStageName($k->tahap_pekerjaan, AbsensiKegiatan::JENIS_SR);
+            if ($normMain !== null && in_array($normMain, $validStages, true)) {
+                $recorded[] = $normMain;
             }
             if (is_array($k->tahapan_pekerjaan)) {
                 foreach ($k->tahapan_pekerjaan as $t) {
-                    if (is_string($t) && in_array($t, $validStages, true)) {
-                        $recorded[] = $t;
+                    $normT = AbsensiKegiatan::normalizeStageName(is_string($t) ? $t : null, AbsensiKegiatan::JENIS_SR);
+                    if ($normT !== null && in_array($normT, $validStages, true)) {
+                        $recorded[] = $normT;
                     }
                 }
             }
             if ($k->relationLoaded('fotoKegiatan')) {
                 foreach ($k->fotoKegiatan as $foto) {
-                    if (is_string($foto->tahap_pekerjaan) && in_array($foto->tahap_pekerjaan, $validStages, true)) {
-                        $recorded[] = $foto->tahap_pekerjaan;
+                    $normF = AbsensiKegiatan::normalizeStageName($foto->tahap_pekerjaan, AbsensiKegiatan::JENIS_SR);
+                    if ($normF !== null && in_array($normF, $validStages, true)) {
+                        $recorded[] = $normF;
                     }
                 }
             }

@@ -11,6 +11,8 @@ class AdminDashboardController extends Controller
 {
     public function index(ProjectMetricsService $metricsService): View
     {
+        AbsensiKegiatan::autoCloseExpiredSessionsThrottled();
+
         $metrics = $metricsService->getDashboardMetrics();
         $rekapBulanIni = $metricsService->getHokRecap(
             now()->startOfMonth()->toDateString(),

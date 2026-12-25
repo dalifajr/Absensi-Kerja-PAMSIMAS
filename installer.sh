@@ -658,7 +658,14 @@ PATH=/usr/local/sbin:/usr/local/bin:/sbin:/bin:/usr/sbin:/usr/bin
 0 2 * * * root ${BACKUP_SCRIPT} >> /var/log/hamp-backup.log 2>&1
 EOF
 chmod 644 /etc/cron.d/hamp-pamsimas-backup
-log_ok "Jadwal backup harian aktif (setiap pukul 02:00 WIB, retensi 14 hari)."
+
+cat > /etc/cron.d/hamp-pamsimas-schedule <<EOF
+SHELL=/bin/bash
+PATH=/usr/local/sbin:/usr/local/bin:/sbin:/bin:/usr/sbin:/usr/bin
+* * * * * www-data cd ${APP_DIR} && php artisan schedule:run >> /dev/null 2>&1
+EOF
+chmod 644 /etc/cron.d/hamp-pamsimas-schedule
+log_ok "Jadwal backup harian (02:00 WIB) & Laravel Scheduler (auto-close sesi 23:59 WIB) aktif."
 
 # Firewall UFW (Aman: izinkan SSH terlebih dahulu dengan validasi port ketat!)
 if [[ "${SETUP_UFW}" =~ ^[Yy]$ ]]; then

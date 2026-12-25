@@ -8,14 +8,15 @@ use Illuminate\Console\Command;
 class RepairPhotoWatermarksCommand extends Command
 {
     protected $signature = 'hamp:repair-watermarks
-        {--scope=affected : Pilih "affected" (Marga Mulya / ber-GPS) atau "all" (semua foto)}
+        {--scope=affected : Pilih "affected" (Marga Mulya / ber-GPS), "merged-sr" (tahap SR gabungan), atau "all" (semua foto)}
         {--dry-run : Simulasi tanpa mengubah database maupun file foto}';
 
-    protected $description = 'Perbaiki nama desa salah deteksi (Marga Mulya -> Tanjung Makmur) pada database dan render ulang watermark foto lama.';
+    protected $description = 'Perbaiki nama desa salah deteksi & tahap SR gabungan pada database serta render ulang watermark foto lama.';
 
     public function handle(PhotoWatermarkRepairService $service): int
     {
-        $scope = strtolower((string) $this->option('scope')) === 'all' ? 'all' : 'affected';
+        $rawScope = strtolower((string) $this->option('scope'));
+        $scope = in_array($rawScope, ['affected', 'merged-sr', 'all'], true) ? $rawScope : 'affected';
         $dryRun = (bool) $this->option('dry-run');
 
         $this->info(sprintf(

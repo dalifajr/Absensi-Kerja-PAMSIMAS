@@ -271,13 +271,23 @@
                 <div style="font-size:1.25rem; font-weight:800; color:var(--primary);">{{ $watermarkInspect['photos_affected'] ?? 0 }}</div>
                 <div class="muted" style="font-size:11px;">Dari {{ $watermarkInspect['photos_total'] ?? 0 }} total foto</div>
             </div>
+            <div class="card-tonal">
+                <div class="stat-label">Foto Tahap SR Gabungan</div>
+                <div style="font-size:1.25rem; font-weight:800; color:var(--secondary);">{{ $watermarkInspect['photos_merged_sr'] ?? 0 }}</div>
+                <div class="muted" style="font-size:11px;">Penggalian &amp; pemasangan SR</div>
+            </div>
         </div>
 
         <div style="display:flex; gap:10px; flex-wrap:wrap;">
             <form method="POST" action="{{ route('admin.pengaturan.repair-watermarks') }}" onsubmit="return confirm('Bersihkan Marga Mulya di database dan perbaiki watermark pada foto terdampak/ber-GPS? Backup foto asli akan dibuat otomatis.')" style="margin:0;">
                 @csrf
                 <input type="hidden" name="scope" value="affected">
-                <button type="submit" class="btn btn-primary btn-sm">Perbaiki Data &amp; Foto Terdampak ({{ $watermarkInspect['photos_affected'] ?? 0 }})</button>
+                <button type="submit" class="btn btn-primary btn-sm">Perbaiki Data &amp; Foto GPS ({{ $watermarkInspect['photos_affected'] ?? 0 }})</button>
+            </form>
+            <form method="POST" action="{{ route('admin.pengaturan.repair-watermarks') }}" onsubmit="return confirm('Perbarui watermark pada {{ $watermarkInspect['photos_merged_sr'] ?? 0 }} foto tahap gabungan (Penggalian dan pemasangan SR)? Backup foto asli dibuat otomatis.')" style="margin:0;">
+                @csrf
+                <input type="hidden" name="scope" value="merged-sr">
+                <button type="submit" class="btn btn-tonal btn-sm">Sesuaikan Watermark Tahap SR Baru ({{ $watermarkInspect['photos_merged_sr'] ?? 0 }})</button>
             </form>
             <form method="POST" action="{{ route('admin.pengaturan.repair-watermarks') }}" onsubmit="return confirm('Terapkan ulang watermark bersih (Desa {{ $setting->desa_default }}) ke SELURUH {{ $watermarkInspect['photos_total'] ?? 0 }} foto lama? Backup foto asli akan dibuat otomatis.')" style="margin:0;">
                 @csrf
@@ -286,7 +296,7 @@
             </form>
         </div>
         <p class="form-help" style="margin-top:8px;">
-            Untuk jumlah foto sangat banyak (ratusan foto), Admin juga dapat menjalankan perintah CLI di VPS: <code>php artisan hamp:repair-watermarks --scope=all</code>.
+            Untuk jumlah foto sangat banyak (ratusan foto), Admin juga dapat menjalankan perintah CLI di VPS: <code>php artisan hamp:repair-watermarks --scope=merged-sr</code> atau <code>--scope=all</code>.
         </p>
     </section>
 

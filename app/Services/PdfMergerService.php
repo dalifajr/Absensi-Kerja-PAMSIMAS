@@ -138,11 +138,11 @@ class PdfMergerService
      */
     private function parseDompdfDocument(string $pdf): array
     {
-        if (! preg_match('/startxref\s+(\d+)\s+%%EOF/s', $pdf, $sxMatch)) {
+        if (! preg_match_all('/startxref\s+(\d+)\s+%%EOF/s', $pdf, $sxMatches) || empty($sxMatches[1])) {
             throw new RuntimeException('Format PDF tidak memiliki penanda startxref yang valid.');
         }
 
-        $xrefPos = (int) $sxMatch[1];
+        $xrefPos = (int) end($sxMatches[1]);
         $xrefSection = substr($pdf, $xrefPos);
 
         if (! preg_match('/trailer\s*<<(.*?)>>/s', $xrefSection, $trMatch)) {

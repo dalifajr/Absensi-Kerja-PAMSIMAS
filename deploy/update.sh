@@ -51,6 +51,17 @@ echo "[INFO] Membersihkan cache lama & menjalankan migrasi database..."
 php artisan optimize:clear
 php artisan migrate --force
 
+echo "[INFO] Menyelaraskan watermark foto lama untuk tahap SR gabungan (aman & otomatis backup)..."
+sudo -u www-data php artisan hamp:repair-watermarks --scope=merged-sr || true
+
+echo "[INFO] Memastikan cron penjadwalan otomatis (tutup sesi harian 23:59 WIB) aktif..."
+cat > /etc/cron.d/hamp-pamsimas-schedule <<EOF
+SHELL=/bin/bash
+PATH=/usr/local/sbin:/usr/local/bin:/sbin:/bin:/usr/sbin:/usr/bin
+* * * * * www-data cd ${APP_DIR} && php artisan schedule:run >> /dev/null 2>&1
+EOF
+chmod 644 /etc/cron.d/hamp-pamsimas-schedule
+
 echo "[INFO] Memperbarui cache konfigurasi, rute, dan tampilan..."
 php artisan config:cache
 php artisan route:cache

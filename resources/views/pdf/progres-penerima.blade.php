@@ -301,8 +301,8 @@
         </tr>
     </table>
 
-    {{-- BAGIAN 1: MATRIKS PROGRES 6 TAHAPAN SR --}}
-    <div class="section-heading">I. Matriks Progres 6 Tahapan Penerima Manfaat Sambungan Rumah (SR)</div>
+    {{-- BAGIAN 1: MATRIKS PROGRES 5 TAHAPAN SR --}}
+    <div class="section-heading">I. Matriks Progres 5 Tahapan Penerima Manfaat Sambungan Rumah (SR)</div>
 
     <table class="data">
         <thead>
@@ -310,18 +310,17 @@
                 <th style="width: 22px;" class="text-center">No</th>
                 <th style="width: 30px;" class="text-center">No.PDF</th>
                 <th style="width: 82px;">ID CPM</th>
-                <th style="width: 138px;">Nama Penerima Manfaat</th>
-                <th style="width: 112px;">Lokasi Titik</th>
-                <th style="width: 30px;" class="text-center">T1</th>
-                <th style="width: 30px;" class="text-center">T2</th>
-                <th style="width: 30px;" class="text-center">T3</th>
-                <th style="width: 30px;" class="text-center">T4</th>
-                <th style="width: 30px;" class="text-center">T5</th>
-                <th style="width: 30px;" class="text-center">T6</th>
-                <th style="width: 44px;" class="text-center">Progres</th>
+                <th style="width: 146px;">Nama Penerima Manfaat</th>
+                <th style="width: 120px;">Lokasi Titik</th>
+                <th style="width: 32px;" class="text-center">T1</th>
+                <th style="width: 32px;" class="text-center">T2</th>
+                <th style="width: 32px;" class="text-center">T3</th>
+                <th style="width: 32px;" class="text-center">T4</th>
+                <th style="width: 32px;" class="text-center">T5</th>
+                <th style="width: 46px;" class="text-center">Progres</th>
                 <th style="width: 58px;" class="text-center">Status</th>
                 <th style="width: 64px;" class="text-center">Tgl Selesai</th>
-                <th style="width: 32px;" class="text-center">Foto</th>
+                <th style="width: 34px;" class="text-center">Foto</th>
             </tr>
         </thead>
         <tbody>
@@ -355,7 +354,7 @@
                 </tr>
             @empty
                 <tr>
-                    <td colspan="15" class="text-center muted">Tidak ada data penerima manfaat untuk filter ini.</td>
+                    <td colspan="14" class="text-center muted">Tidak ada data penerima manfaat untuk filter ini.</td>
                 </tr>
             @endforelse
         </tbody>
@@ -379,10 +378,9 @@
         <strong>Keterangan Kolom Tahapan SR:</strong>
         <strong>T1</strong> = Titik nol &nbsp;|&nbsp;
         <strong>T2</strong> = Pemasangan klem seadel &nbsp;|&nbsp;
-        <strong>T3</strong> = Penggalian pipa SR &nbsp;|&nbsp;
-        <strong>T4</strong> = Pemasangan rangkaian SR &nbsp;|&nbsp;
-        <strong>T5</strong> = Pengecoran &nbsp;|&nbsp;
-        <strong>T6</strong> = Serah Terima.
+        <strong>T3</strong> = Penggalian dan pemasangan SR &nbsp;|&nbsp;
+        <strong>T4</strong> = Pengecoran &nbsp;|&nbsp;
+        <strong>T5</strong> = Serah Terima.
         Tanda <strong style="color:#137333;">&#10003;</strong> berarti tahapan telah terdokumentasi foto lapangan.
     </div>
 

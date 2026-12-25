@@ -44,6 +44,7 @@ class AbsensiController extends Controller
 
         $smartDefaultFromToday = false;
         $defaultPetugasIds = $activePetugasIds;
+        $todaySessionCount = AbsensiKegiatan::query()->whereDate('tanggal', $today)->count();
         if ($latestToday) {
             $todayIds = array_values(array_intersect(
                 $latestToday->petugas->pluck('id')->all(),
@@ -54,6 +55,12 @@ class AbsensiController extends Controller
                 $smartDefaultFromToday = true;
             }
         }
+
+        $todayPetugasNames = $petugasList
+            ->whereIn('id', $defaultPetugasIds)
+            ->pluck('nama')
+            ->values()
+            ->all();
 
         // Daftar sesi pekerjaan yang sedang berjalan (hari ini & sesi lama yang lupa ditutup)
         $activeTodaySessions = AbsensiKegiatan::query()
@@ -134,6 +141,8 @@ class AbsensiController extends Controller
             'petugasList' => $petugasList,
             'defaultPetugasIds' => $defaultPetugasIds,
             'smartDefaultFromToday' => $smartDefaultFromToday,
+            'todayPetugasNames' => $todayPetugasNames,
+            'todaySessionCount' => $todaySessionCount,
             'activeTodaySessions' => $activeTodaySessions,
             'staleRunningSessions' => $staleRunningSessions,
             'recentPipaSegments' => $recentPipaSegments,
@@ -149,6 +158,23 @@ class AbsensiController extends Controller
     {
         $jenisInput = (string) $request->input('jenis_pekerjaan', 'sr');
         $allowedTahap = AbsensiKegiatan::tahapOptions($jenisInput);
+
+        // Normalisasi nama tahap SR lama (mis. dari cache form HP sebelum update) agar tetap valid
+        if ($jenisInput === AbsensiKegiatan::JENIS_SR) {
+            $mergedInputs = [];
+            if ($request->filled('tahap_pekerjaan')) {
+                $mergedInputs['tahap_pekerjaan'] = AbsensiKegiatan::normalizeStageName((string) $request->input('tahap_pekerjaan'), 'sr');
+            }
+            if (is_array($request->input('photo_stages'))) {
+                $mergedInputs['photo_stages'] = array_map(
+                    fn ($s) => is_string($s) ? (AbsensiKegiatan::normalizeStageName($s, 'sr') ?? $s) : $s,
+                    $request->input('photo_stages')
+                );
+            }
+            if (count($mergedInputs) > 0) {
+                $request->merge($mergedInputs);
+            }
+        }
 
         $validated = $request->validate([
             'idempotency_key' => ['required', 'string', 'max:64'],
@@ -170,6 +196,7 @@ class AbsensiController extends Controller
             'panjang_pipa_meter' => ['nullable', 'numeric', 'min:0', 'max:100000'],
             'detail_kegiatan' => ['nullable', 'string', 'max:2000'],
             'status_sesi' => ['nullable', 'in:berjalan,selesai_hari_ini'],
+            'continue_next' => ['nullable', 'boolean'],
             'photos' => ['required', 'array', 'min:1', 'max:20'],
             'photos.*' => ['image', 'mimes:jpeg,jpg,png,webp', 'max:8192'],
         ], [
@@ -309,7 +336,7 @@ class AbsensiController extends Controller
             $warning = "Catatan: Dokumentasi SR baru berisi {$photoCount} foto (disarankan minimal 5 foto). Data tetap tersimpan.";
         }
 
-        return $this->respondSuccess($request, $kegiatan, $message, $warning);
+        return $this->respondSuccess($request, $kegiatan, $message, $warning, $request->boolean('continue_next'));
     }
 
     /**
@@ -356,6 +383,15 @@ class AbsensiController extends Controller
     public function appendProgress(Request $request, AbsensiKegiatan $absensi): JsonResponse|RedirectResponse
     {
         $allowedTahap = AbsensiKegiatan::tahapOptions($absensi->jenis_pekerjaan);
+
+        if ($absensi->isSr() && is_array($request->input('photo_stages'))) {
+            $request->merge([
+                'photo_stages' => array_map(
+                    fn ($s) => is_string($s) ? (AbsensiKegiatan::normalizeStageName($s, 'sr') ?? $s) : $s,
+                    $request->input('photo_stages')
+                ),
+            ]);
+        }
 
         $validated = $request->validate([
             'resume_token' => ['nullable', 'string', 'max:64'],
@@ -587,13 +623,13 @@ class AbsensiController extends Controller
             ->find($penerimaId);
 
         $existingStages = $penerimaCheck ? $penerimaCheck->completedSrTahap() : [];
-        $prereqStages = array_slice(AbsensiKegiatan::TAHAP_SR, 0, 5);
+        $prereqStages = AbsensiKegiatan::srPrereqStages();
         $combinedStages = array_unique(array_merge($existingStages, $incomingStages));
         $missingPrereq = array_values(array_diff($prereqStages, $combinedStages));
 
         if (count($missingPrereq) > 0) {
             throw ValidationException::withMessages([
-                'photo_stages' => 'Tahap Serah Terima belum dapat dipilih karena dokumentasi tahap 1-5 belum lengkap. Kurang: ' . implode(', ', $missingPrereq) . '.',
+                'photo_stages' => 'Tahap Serah Terima belum dapat dipilih karena dokumentasi tahap 1-4 belum lengkap. Kurang: ' . implode(', ', $missingPrereq) . '.',
             ]);
         }
     }
@@ -663,9 +699,12 @@ class AbsensiController extends Controller
         Request $request,
         AbsensiKegiatan $kegiatan,
         string $message,
-        ?string $warning = null
+        ?string $warning = null,
+        bool $continueNext = false
     ): JsonResponse|RedirectResponse {
-        $redirectUrl = route('petugas.daftar', ['tab' => 'pekerjaan']);
+        $redirectUrl = $continueNext
+            ? route('petugas.absensi.create', ['next' => 1])
+            : route('petugas.daftar', ['tab' => 'pekerjaan']);
 
         if ($request->expectsJson()) {
             $request->session()->flash('success', $message);

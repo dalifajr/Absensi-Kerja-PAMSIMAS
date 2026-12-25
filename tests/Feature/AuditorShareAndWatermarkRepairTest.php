@@ -439,7 +439,7 @@ class AuditorShareAndWatermarkRepairTest extends TestCase
             ->assertOk()
             ->assertSee('5 SR')
             ->assertSee('5 Foto')
-            ->assertSee('SR 1/6 (17%)')
+            ->assertSee('SR 1/5 (20%)')
             ->assertSee($fivePenerima[0]->nama)
             ->assertSee($fivePenerima[4]->nama);
 
@@ -455,8 +455,193 @@ class AuditorShareAndWatermarkRepairTest extends TestCase
             ->assertOk()
             ->assertSee('5 SR')
             ->assertSee('5 Foto')
-            ->assertSee('SR 1/6 (17%)')
+            ->assertSee('SR 1/5 (20%)')
             ->assertSee($fivePenerima[0]->nama)
             ->assertDontSee($petugas->nama);
+    }
+
+    public function test_legacy_sr_stage_normalization_and_merged_sr_watermark_repair(): void
+    {
+        Storage::fake('local');
+
+        $admin = User::query()->firstOrFail();
+        $this->actingAs($admin);
+
+        $petugas = Petugas::query()->aktif()->orderBy('id')->firstOrFail();
+        $penerima = PenerimaBantuan::query()->orderBy('no_urut_pdf')->firstOrFail();
+
+        // Simulasikan data lama sebelum migrasi (tahap lama 'Penggalian pipa SR' & 'Pemasangan rangkaian SR')
+        $kegiatan = AbsensiKegiatan::query()->create([
+            'idempotency_key' => (string) Str::uuid(),
+            'tanggal' => '2026-11-29',
+            'jenis_pekerjaan' => AbsensiKegiatan::JENIS_SR,
+            'tahap_pekerjaan' => 'Penggalian pipa SR',
+            'tahapan_pekerjaan' => ['Penggalian pipa SR', 'Pemasangan rangkaian SR'],
+            'penerima_bantuan_id' => $penerima->id,
+            'lokasi_titik' => 'Blok C RT 02',
+            'detail_kegiatan' => 'Penggalian pipa SR, Pemasangan rangkaian SR',
+            'status_sesi' => AbsensiKegiatan::SESI_SELESAI,
+        ]);
+
+        // Buat JPEG sintetis dengan panel watermark lama + garis biru #60a5fa
+        $w = 800;
+        $h = 600;
+        $im = imagecreatetruecolor($w, $h);
+        $bg = imagecolorallocate($im, 190, 200, 180);
+        $panel = imagecolorallocate($im, 15, 23, 42);
+        $blueLine = imagecolorallocate($im, 96, 165, 250);
+        imagefilledrectangle($im, 0, 0, $w - 1, $h - 1, $bg);
+        imagefilledrectangle($im, 0, 460, $w - 1, $h - 1, $panel);
+        imagefilledrectangle($im, 0, 460, $w - 1, 464, $blueLine);
+        ob_start();
+        imagejpeg($im, null, 85);
+        $rawJpeg = (string) ob_get_clean();
+        imagedestroy($im);
+
+        $path = 'kegiatan/2026/11/legacy_sr_galian.jpg';
+        Storage::disk('local')->put($path, $rawJpeg);
+
+        $foto = FotoKegiatan::query()->create([
+            'absensi_kegiatan_id' => $kegiatan->id,
+            'tahap_pekerjaan' => 'Penggalian pipa SR',
+            'file_path' => $path,
+            'original_name' => 'legacy_sr_galian.jpg',
+            'ukuran_kb' => (int) ceil(strlen($rawJpeg) / 1024),
+            'has_watermark' => true,
+        ]);
+
+        // Inspeksi mendeteksi foto tahap SR gabungan
+        $inspect = app(PhotoWatermarkRepairService::class)->inspect();
+        $this->assertSame(1, $inspect['photos_merged_sr']);
+
+        // Jalankan command repair scope=merged-sr
+        $this->artisan('hamp:repair-watermarks', ['--scope' => 'merged-sr'])
+            ->assertExitCode(0);
+
+        $kegiatan->refresh();
+        $foto->refresh();
+        $this->assertSame(AbsensiKegiatan::TAHAP_SR_GALIAN_PASANG, $foto->tahap_pekerjaan);
+        $this->assertSame(AbsensiKegiatan::TAHAP_SR_GALIAN_PASANG, $kegiatan->tahap_pekerjaan);
+        $this->assertSame([AbsensiKegiatan::TAHAP_SR_GALIAN_PASANG], $kegiatan->tahapan_pekerjaan);
+        Storage::disk('local')->assertExists(PhotoWatermarkRepairService::BACKUP_PREFIX . $path);
+        $this->assertNotSame($rawJpeg, Storage::disk('local')->get($path));
+
+        // Submit form dengan nama tahap lama (mis. dari cache browser) tetap diterima dan dinormalisasi ke tahap baru
+        $penerima2 = PenerimaBantuan::query()->orderBy('no_urut_pdf')->skip(1)->firstOrFail();
+        $this->postJson('/petugas/absensi', [
+            'idempotency_key' => (string) Str::uuid(),
+            'tanggal' => '2026-11-30',
+            'petugas_ids' => [$petugas->id],
+            'jenis_pekerjaan' => 'sr',
+            'penerima_bantuan_id' => $penerima2->id,
+            'photos' => [UploadedFile::fake()->image('legacy_submit.jpg', 640, 480)],
+            'photo_stages' => ['Pemasangan rangkaian SR'],
+        ])->assertOk();
+
+        $savedFoto = FotoKegiatan::query()
+            ->whereHas('absensiKegiatan', fn ($q) => $q->where('penerima_bantuan_id', $penerima2->id))
+            ->firstOrFail();
+        $this->assertSame(AbsensiKegiatan::TAHAP_SR_GALIAN_PASANG, $savedFoto->tahap_pekerjaan);
+    }
+
+    public function test_auto_close_expired_sessions_at_2359_and_lazy_midnight_fallback(): void
+    {
+        Storage::fake('local');
+
+        $petugas = Petugas::query()->aktif()->orderBy('id')->firstOrFail();
+        $p1 = PenerimaBantuan::query()->orderBy('no_urut_pdf')->firstOrFail();
+        $p2 = PenerimaBantuan::query()->orderBy('no_urut_pdf')->skip(1)->firstOrFail();
+        $today = now('Asia/Jakarta')->toDateString();
+        $yesterday = now('Asia/Jakarta')->subDay()->toDateString();
+
+        // 1. Sesi kemarin yang ditinggal 'berjalan' sejak kemarin
+        $sesiKemarin = AbsensiKegiatan::query()->create([
+            'idempotency_key' => (string) Str::uuid(),
+            'tanggal' => $yesterday,
+            'jenis_pekerjaan' => AbsensiKegiatan::JENIS_SR,
+            'tahap_pekerjaan' => 'Titik nol',
+            'tahapan_pekerjaan' => ['Titik nol'],
+            'penerima_bantuan_id' => $p1->id,
+            'detail_kegiatan' => 'Sesi SR kemarin belum ditutup.',
+            'status_sesi' => AbsensiKegiatan::SESI_BERJALAN,
+        ]);
+        \Illuminate\Support\Facades\DB::table('absensi_kegiatan')
+            ->where('id', $sesiKemarin->id)
+            ->update(['updated_at' => now('Asia/Jakarta')->subDay()]);
+        $p1->update(['status' => 'progres']);
+
+        // 2. Sesi backdated kemarin yang BARU dibuat hari ini (tidak boleh langsung ditutup oleh lazy check!)
+        $sesiBackdatedBaru = AbsensiKegiatan::query()->create([
+            'idempotency_key' => (string) Str::uuid(),
+            'tanggal' => $yesterday,
+            'jenis_pekerjaan' => AbsensiKegiatan::JENIS_PIPA,
+            'tahap_pekerjaan' => 'Foto sebelum di gali',
+            'tahapan_pekerjaan' => ['Foto sebelum di gali'],
+            'panjang_pipa_meter' => 25,
+            'detail_kegiatan' => 'Input susulan hari ini.',
+            'status_sesi' => AbsensiKegiatan::SESI_BERJALAN,
+        ]);
+
+        // 3. Sesi hari ini yang masih 'berjalan'
+        $sesiHariIni = AbsensiKegiatan::query()->create([
+            'idempotency_key' => (string) Str::uuid(),
+            'tanggal' => $today,
+            'jenis_pekerjaan' => AbsensiKegiatan::JENIS_SR,
+            'tahap_pekerjaan' => 'Titik nol',
+            'tahapan_pekerjaan' => ['Titik nol'],
+            'penerima_bantuan_id' => $p2->id,
+            'detail_kegiatan' => 'Sesi SR hari ini masih berjalan.',
+            'status_sesi' => AbsensiKegiatan::SESI_BERJALAN,
+        ]);
+
+        // Lazy fallback hanya menutup sesi kemarin yang memang sudah ditinggalkan sebelum hari ini
+        $closedLazy = AbsensiKegiatan::autoCloseExpiredSessions(false, true);
+        $this->assertSame(1, $closedLazy);
+        $this->assertTrue($sesiKemarin->fresh()->isSelesaiHariIni());
+        $this->assertNotNull($sesiKemarin->fresh()->selesai_at);
+        $this->assertSame('progres', $p1->fresh()->status); // Status penerima SR tidak berubah jadi 100% selesai
+        $this->assertTrue($sesiBackdatedBaru->fresh()->isBerjalan());
+        $this->assertTrue($sesiHariIni->fresh()->isBerjalan());
+
+        // Command jadwal 23:59 (--include-today) menutup semua sesi berjalan sampai hari ini
+        $this->artisan('hamp:close-expired-sessions', ['--include-today' => true])
+            ->assertExitCode(0);
+
+        $this->assertTrue($sesiBackdatedBaru->fresh()->isSelesaiHariIni());
+        $this->assertTrue($sesiHariIni->fresh()->isSelesaiHariIni());
+        $this->assertNotNull($sesiHariIni->fresh()->selesai_at);
+    }
+
+    public function test_express_same_day_multi_sr_workflow_and_continue_next_redirect(): void
+    {
+        Storage::fake('local');
+
+        $this->post('/petugas/login', ['pin' => '2026'])->assertRedirect('/');
+
+        $petugas = Petugas::query()->aktif()->orderBy('id')->firstOrFail();
+        $p1 = PenerimaBantuan::query()->orderBy('no_urut_pdf')->firstOrFail();
+        $today = now('Asia/Jakarta')->toDateString();
+
+        // Submit SR pertama hari ini dengan continue_next = true -> redirect_url langsung ke /petugas/absensi/buat?next=1
+        $resp = $this->postJson('/petugas/absensi', [
+            'idempotency_key' => (string) Str::uuid(),
+            'tanggal' => $today,
+            'petugas_ids' => [$petugas->id],
+            'jenis_pekerjaan' => 'sr',
+            'penerima_bantuan_id' => $p1->id,
+            'continue_next' => true,
+            'photos' => [UploadedFile::fake()->image('express1.jpg', 640, 480)],
+            'photo_stages' => ['Titik nol'],
+        ])->assertOk();
+
+        $this->assertStringContainsString('/petugas/absensi/buat?next=1', (string) $resp->json('redirect_url'));
+
+        // Buka form input kedua di hari yang sama -> tampilkan Express Attendance Bar + checkbox continueNextCb
+        $this->get('/petugas/absensi/buat?next=1')
+            ->assertOk()
+            ->assertSee('expressAttendanceBar')
+            ->assertSee('Absensi Hari Ini Aktif')
+            ->assertSee('continueNextCb')
+            ->assertSee($petugas->nama);
     }
 }

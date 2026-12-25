@@ -23,6 +23,20 @@
     {{-- Error Banner Async --}}
     <div id="wizardErrorBanner" class="alert alert-error" style="display:none;" role="alert"></div>
 
+    {{-- Pita Ringkas Mode Cepat (Tampil pada Langkah 2/3 saat absensi hari ini sudah tercatat) --}}
+    <div id="expressAttendanceBar" class="card-tonal" style="display:none; padding:10px 12px; border:1px solid #bfd3f2;">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+            <div style="min-width:0; flex:1; font-size:12.5px;">
+                <strong style="color:var(--primary);" id="expressTeamSummary">Tim Hari Ini</strong>
+                <div class="muted" style="font-size:11.5px; margin-top:2px;" id="expressTeamNames"></div>
+            </div>
+            <div style="display:flex; gap:6px; flex-wrap:wrap; flex-shrink:0;">
+                <button type="button" id="expressSwitchJenisBtn" class="btn btn-tonal btn-sm" style="min-height:34px; font-size:12px; padding:0 10px;">Ganti ke Pipa</button>
+                <button type="button" id="expressEditTeamBtn" class="btn btn-outlined btn-sm" style="min-height:34px; font-size:12px; padding:0 10px;">Ubah Tim / Tgl</button>
+            </div>
+        </div>
+    </div>
+
     {{-- Kartu Cepat: Pekerjaan Sedang Berjalan Hari Ini (Resume Tanpa Absen Ulang) --}}
     @if($activeTodaySessions->isNotEmpty())
         <section class="card" style="border-color:var(--primary); background:var(--surface-container-lowest);">
@@ -158,7 +172,10 @@
         {{-- ==================== LANGKAH 2: PILIH PENERIMA MANFAAT (KHUSUS SR) ==================== --}}
         <section id="step2Section" class="stack" style="display:none;">
             <div class="card">
-                <h2 class="section-title">Pilih Lokasi / Penerima Manfaat SR</h2>
+                <div style="display:flex; justify-content:space-between; align-items:baseline; gap:8px; flex-wrap:wrap; margin-bottom:8px;">
+                    <h2 class="section-title" style="margin:0;">Pilih Penerima Manfaat SR</h2>
+                    <span class="muted" style="font-size:11.5px;">Ketuk nama untuk langsung foto</span>
+                </div>
 
                 <div class="form-group">
                     <input id="penerimaSearchInput" type="search" enterkeyhint="search" class="form-control" placeholder="Ketik nama penerima manfaat atau nomor...">
@@ -184,24 +201,27 @@
                     </div>
                 </div>
 
-                <div id="penerimaResultsList" class="stack" style="max-height: 310px; overflow-y: auto; padding-right: 4px;"></div>
-            </div>
-
-            <div class="card">
-                <h2 class="section-title">Lokasi Titik Pemasangan</h2>
-                <div class="form-group" style="margin-bottom:8px;">
-                    <label class="form-label" for="srLokasiInput">Patokan / Lokasi Titik (Opsional untuk Watermark)</label>
-                    <input id="srLokasiInput" type="text" class="form-control" placeholder="Contoh: Dusun II RT 03 dekat Masjid">
-                    <div class="form-help">Akan digabungkan dengan alamat jalan otomatis dari GPS pada watermark foto.</div>
-                </div>
-                <div class="alert alert-info" style="margin:0; font-size:13px;">
-                    Status SR otomatis <strong>Progres</strong> hingga foto tahap <strong>Serah Terima</strong> diunggah (otomatis berubah ke <strong>Selesai</strong>). Anda dapat mengunggah foto untuk beberapa tahap sekaligus dalam 1 kali simpan.
-                </div>
+                <div id="penerimaResultsList" class="stack" style="max-height: 360px; overflow-y: auto; padding-right: 4px;"></div>
             </div>
         </section>
 
         {{-- ==================== LANGKAH 3: DOKUMENTASI FOTO & KONFIRMASI ==================== --}}
         <section id="step3Section" class="stack" style="display:none;">
+            {{-- Kartu Ringkas Penerima Terpilih + Patokan Lokasi (Khusus SR) --}}
+            <div id="srStep3InfoCard" class="card" style="display:none; border-color:#bfd3f2;">
+                <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px; flex-wrap:wrap; margin-bottom:10px;">
+                    <div style="min-width:0; flex:1;">
+                        <div class="muted" style="font-size:11.5px; font-weight:700;">PENERIMA MANFAAT SR</div>
+                        <div id="step3PenerimaName" style="font-size:16px; font-weight:800;">-</div>
+                        <div id="step3PenerimaMeta" class="muted" style="font-size:12px;"></div>
+                    </div>
+                    <button type="button" id="changePenerimaBtn" class="btn btn-outlined btn-sm" style="min-height:34px; font-size:12px;">Ganti Penerima</button>
+                </div>
+                <div class="form-group" style="margin-bottom:0;">
+                    <label class="form-label" for="srLokasiInput">Patokan / Lokasi Titik (Opsional untuk Watermark)</label>
+                    <input id="srLokasiInput" type="text" class="form-control" placeholder="Contoh: Dusun II RT 03 dekat Masjid">
+                </div>
+            </div>
             {{-- Input Tambahan Khusus Jalur Pipa --}}
             <div id="pipaFieldsCard" class="card" style="display:none;">
                 <h2 class="section-title">Detail Lokasi Pemasangan Jalur Pipa</h2>
@@ -313,6 +333,15 @@
                 </div>
             </div>
 
+            {{-- Mode Estafet Multi-Titik Harian --}}
+            <label class="check-card" style="padding:11px 13px; background:var(--surface-container-lowest);">
+                <input type="checkbox" id="continueNextCb" name="continue_next" value="1">
+                <div style="min-width:0;">
+                    <div style="font-weight:700; font-size:13.5px;">Setelah simpan, langsung input titik pekerjaan berikutnya</div>
+                    <div class="muted" style="font-size:12px;">Centang bila tim hari ini mengerjakan lebih dari 1 titik SR agar tidak perlu kembali ke daftar dulu.</div>
+                </div>
+            </label>
+
             {{-- Kotak Konfirmasi Kehadiran Anti-Salah Bayar HOK --}}
             <div class="card" style="background:var(--primary-container); border-color:#a8c7fa;">
                 <h2 class="section-title" style="color:var(--on-primary-container); margin-bottom:6px;">Konfirmasi Kehadiran &amp; Pekerjaan</h2>
@@ -362,8 +391,10 @@
     const KEC_DEFAULT = @json($setting->kecamatan_default);
     const PRESELECTED_ID = @json($preselectedPenerimaId);
     const SMART_DEFAULT_TODAY = @json($smartDefaultFromToday);
+    const TODAY_SESSION_COUNT = @json($todaySessionCount ?? 0);
     const TODAY_DATE = @json(now()->toDateString());
     const DRAFT_KEY = 'hamp_absensi_draft_v3';
+    const CONTINUE_NEXT_KEY = 'hamp_continue_next_mode';
 
     let currentStep = 1;
     let statusFilter = 'all';
@@ -468,7 +499,7 @@
     window.addEventListener('pageshow', (event) => {
         if (event.persisted) {
             isSubmitting = false;
-            submitBtn.disabled = false;
+            setSubmitBusy(false);
             regenerateIdempotencyKey();
         }
     });
@@ -486,14 +517,20 @@
     const searchInput = document.getElementById('penerimaSearchInput');
     const resultsWrap = document.getElementById('penerimaResultsList');
 
-    function selectPenerima(item, keepExistingLokasi = false) {
+    function selectPenerima(item, keepExistingLokasi = false, autoAdvance = false) {
         const isSwitching = selectedPenerima && selectedPenerima.id !== item.id;
         selectedPenerima = item;
         document.getElementById('selectedPenerimaId').value = item.id;
+        const displayName = (item.no_urut ? `#${item.no_urut} ` : '') + item.nama;
+        const displayMeta = `ID: ${item.masked_id} | Status: ${item.status_label} | Progres: ${item.progress_percent}% (${item.progress_count}/${item.progress_total} tahap)`;
         document.getElementById('selectedPenerimaBox').style.display = 'block';
-        document.getElementById('selectedPenerimaName').textContent = (item.no_urut ? `#${item.no_urut} ` : '') + item.nama;
-        document.getElementById('selectedPenerimaMeta').textContent =
-            `ID: ${item.masked_id} | Status: ${item.status_label} | Progres: ${item.progress_percent}% (${item.progress_count}/${item.progress_total} tahap)`;
+        document.getElementById('selectedPenerimaName').textContent = displayName;
+        document.getElementById('selectedPenerimaMeta').textContent = displayMeta;
+
+        const s3Name = document.getElementById('step3PenerimaName');
+        const s3Meta = document.getElementById('step3PenerimaMeta');
+        if (s3Name) s3Name.textContent = displayName;
+        if (s3Meta) s3Meta.textContent = displayMeta;
 
         const resumeBox = document.getElementById('selectedPenerimaResumeBox');
         const resumeLink = document.getElementById('selectedPenerimaResumeLink');
@@ -513,6 +550,13 @@
         renderPenerimaList();
         updateWatermarkPreviewInfo();
         saveDraft();
+
+        // 1-Ketuk pilih penerima langsung masuk layar foto jika penerima belum punya sesi berjalan hari ini
+        if (autoAdvance && !item.resume_url) {
+            goToStep(3);
+        } else if (autoAdvance && item.resume_url) {
+            document.getElementById('selectedPenerimaBox')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
     }
 
     function renderPenerimaList() {
@@ -550,7 +594,7 @@
                 </div>
                 <span class="badge badge-${item.status}" style="flex-shrink:0;">${escapeHtml(item.status_label)}</span>
             `;
-            btn.addEventListener('click', () => selectPenerima(item));
+            btn.addEventListener('click', () => selectPenerima(item, false, true));
             resultsWrap.appendChild(btn);
         });
     }
@@ -573,8 +617,8 @@
         });
     });
 
-    // Informasi Checklist Tahapan & Kunci Tahap 6 (Serah Terima butuh tahap 1-5 lengkap)
-    const SR_PREREQ_STAGES = TAHAP_SR_OPTIONS.slice(0, 5);
+    // Informasi Checklist Tahapan & Kunci Tahap Terakhir (Serah Terima butuh tahap 1-4 lengkap)
+    const SR_PREREQ_STAGES = TAHAP_SR_OPTIONS.slice(0, -1);
     const SERAH_TERIMA_STAGE = 'Serah Terima';
 
     function getStageOptions() {
@@ -648,12 +692,12 @@
             if (unlocked) {
                 lockEl.style.background = 'var(--tertiary-container)';
                 lockEl.style.color = 'var(--on-tertiary-container)';
-                lockEl.textContent = 'Tahap 1–5 sudah lengkap. Tahap 6 (Serah Terima) sudah terbuka pada pilihan foto di bawah.';
+                lockEl.textContent = 'Tahap 1–4 sudah lengkap. Tahap 5 (Serah Terima) sudah terbuka pada pilihan foto di bawah.';
             } else {
                 const missing = SR_PREREQ_STAGES.filter((s) => !merged.includes(s));
                 lockEl.style.background = 'var(--warning-container)';
                 lockEl.style.color = 'var(--on-warning-container)';
-                lockEl.textContent = `Tahap 6 (Serah Terima) terkunci sebelum dokumentasi tahap 1–5 lengkap. Belum ada: ${missing.join(', ')}.`;
+                lockEl.textContent = `Tahap 5 (Serah Terima) terkunci sebelum dokumentasi tahap 1–4 lengkap. Belum ada: ${missing.join(', ')}.`;
             }
         } else {
             titleEl.textContent = 'Kelengkapan Dokumentasi Jalur Pipa';
@@ -709,7 +753,7 @@
         for (let i = 0; i < processedPhotos.length; i++) {
             if (processedPhotos[i].stage === SERAH_TERIMA_STAGE && !canSelectSerahTerima(i)) {
                 const fallbackStage = pickNextDefaultStage();
-                showError(`Tahap Serah Terima dikunci kembali karena dokumentasi tahap 1–5 belum lengkap. Foto #${i + 1} dipindahkan ke "${fallbackStage}".`);
+                showError(`Tahap Serah Terima dikunci kembali karena dokumentasi tahap 1–4 belum lengkap. Foto #${i + 1} dipindahkan ke "${fallbackStage}".`);
                 await rewatermarkPhotoAt(i, fallbackStage, true);
                 break;
             }
@@ -887,10 +931,9 @@
 
     async function handleFileSelection(files) {
         if (!files || files.length === 0) return;
-        isProcessingPhotos = true;
+        setSubmitBusy(true);
         const queueEl = document.getElementById('photoQueueStatus');
         queueEl.style.display = 'block';
-        submitBtn.disabled = true;
 
         try {
             const rawFiles = Array.from(files);
@@ -917,8 +960,7 @@
             showError(err?.message || 'Gagal memproses salah satu foto. Coba pilih ulang foto tersebut.');
         } finally {
             queueEl.style.display = 'none';
-            isProcessingPhotos = false;
-            submitBtn.disabled = false;
+            setSubmitBusy(false);
             cameraInput.value = '';
             galleryInput.value = '';
         }
@@ -928,16 +970,15 @@
         const item = processedPhotos[index];
         if (!item) return;
         if (getJenis() === 'sr' && newStage === SERAH_TERIMA_STAGE && !canSelectSerahTerima(index)) {
-            showError('Tahap Serah Terima belum dapat dipilih sebelum dokumentasi tahap 1–5 lengkap.');
+            showError('Tahap Serah Terima belum dapat dipilih sebelum dokumentasi tahap 1–4 lengkap.');
             renderPhotoPreviews();
             return;
         }
 
-        isProcessingPhotos = true;
+        setSubmitBusy(true);
         const queueEl = document.getElementById('photoQueueStatus');
         queueEl.style.display = 'block';
         queueEl.textContent = `Memperbarui watermark foto #${index + 1} ke "${newStage}"...`;
-        submitBtn.disabled = true;
 
         try {
             const reprocessed = await window.HampPhotoEngine.processSinglePhoto(item.sourceFile, buildPhotoMeta(newStage));
@@ -956,8 +997,7 @@
             showError(err?.message || 'Gagal memperbarui watermark foto.');
         } finally {
             queueEl.style.display = 'none';
-            isProcessingPhotos = false;
-            submitBtn.disabled = false;
+            setSubmitBusy(false);
         }
     }
 
@@ -1009,7 +1049,7 @@
 
             const optsHtml = stageOptions.map((opt, oi) => {
                 const isLockedOpt = getJenis() === 'sr' && opt === SERAH_TERIMA_STAGE && !serahTerimaAllowed;
-                const lockSuffix = isLockedOpt ? ' (Terkunci: lengkapi tahap 1-5)' : '';
+                const lockSuffix = isLockedOpt ? ' (Terkunci: lengkapi tahap 1-4)' : '';
                 return `<option value="${escapeHtml(opt)}" ${opt === p.stage ? 'selected' : ''} ${isLockedOpt ? 'disabled' : ''}>${oi + 1}. ${escapeHtml(opt)}${lockSuffix}</option>`;
             }).join('');
 
@@ -1065,14 +1105,68 @@
         document.getElementById('confirmSummaryBox').innerHTML = html;
     }
 
+    function updateExpressBar() {
+        const bar = document.getElementById('expressAttendanceBar');
+        if (!bar) return;
+        const showBar = currentStep > 1;
+        bar.style.display = showBar ? 'block' : 'none';
+        if (!showBar) return;
+
+        const { checked } = getSelectedPetugas();
+        const tglVal = document.getElementById('tanggalInput')?.value || TODAY_DATE;
+        const jenis = getJenis();
+        const isToday = tglVal === TODAY_DATE;
+        const dateText = isToday ? 'Hari Ini' : `Tgl ${tglVal}`;
+        const teamSummary = document.getElementById('expressTeamSummary');
+        const teamNames = document.getElementById('expressTeamNames');
+        const switchBtn = document.getElementById('expressSwitchJenisBtn');
+
+        if (teamSummary) {
+            teamSummary.textContent = `✓ Tim ${dateText}: ${checked.length} Petugas Hadir · ${jenis === 'sr' ? 'Pemasangan SR' : 'Jalur Pipa'}`;
+        }
+        if (teamNames) {
+            const previewNames = checked.slice(0, 4).map((c) => c.name).join(', ');
+            const extra = checked.length > 4 ? ` +${checked.length - 4} lainnya` : '';
+            teamNames.textContent = previewNames ? (previewNames + extra) : 'Belum ada petugas dipilih';
+        }
+        if (switchBtn) {
+            switchBtn.textContent = jenis === 'sr' ? 'Ganti ke Pipa' : 'Ganti ke SR';
+        }
+    }
+
+    function setJenisMode(targetJenis) {
+        const radio = document.querySelector(`input[name="jenis_pekerjaan"][value="${targetJenis}"]`);
+        if (radio) {
+            radio.checked = true;
+            document.querySelectorAll('.jenis-card').forEach((c) => {
+                c.classList.toggle('is-selected', c.querySelector('input').checked);
+            });
+            radio.dispatchEvent(new Event('change'));
+        }
+    }
+
+    document.getElementById('expressEditTeamBtn')?.addEventListener('click', () => goToStep(1));
+    document.getElementById('expressSwitchJenisBtn')?.addEventListener('click', () => {
+        const nextJenis = getJenis() === 'sr' ? 'pipa' : 'sr';
+        setJenisMode(nextJenis);
+        goToStep(nextJenis === 'pipa' ? 3 : 2);
+    });
+    document.getElementById('changePenerimaBtn')?.addEventListener('click', () => goToStep(2));
+
     function goToStep(step) {
         showError('');
         currentStep = step;
         const jenis = getJenis();
 
-        step1.style.display = step === 1 ? 'block' : 'none';
-        step2.style.display = step === 2 ? 'block' : 'none';
-        step3.style.display = step === 3 ? 'block' : 'none';
+        [step1, step2, step3].forEach((sec, idx) => {
+            const isTarget = (idx + 1) === step;
+            sec.style.display = isTarget ? 'block' : 'none';
+            sec.classList.remove('step-animate-in');
+            if (isTarget) {
+                void sec.offsetWidth;
+                sec.classList.add('step-animate-in');
+            }
+        });
 
         document.getElementById('pillStep1').style.background = 'var(--primary)';
         document.getElementById('pillStep2').style.background = step >= 2 ? 'var(--primary)' : 'var(--surface-container-highest)';
@@ -1080,7 +1174,7 @@
 
         const subtitles = {
             1: 'Langkah 1: Pilih petugas yang hadir dan jenis pekerjaan',
-            2: 'Langkah 2: Pilih nama penerima manfaat & lokasi titik SR',
+            2: 'Langkah 2: Ketuk nama penerima manfaat SR untuk langsung foto',
             3: 'Langkah 3: Unggah foto dokumentasi ber-watermark & simpan',
         };
         document.getElementById('stepSubtitle').textContent = subtitles[step];
@@ -1090,15 +1184,19 @@
             actionInner.classList.toggle('is-three-actions', step === 3);
         }
         prevBtn.style.display = step > 1 ? 'inline-flex' : 'none';
-        prevBtn.innerHTML = step === 3 ? '&larr;' : 'Kembali';
+        prevBtn.innerHTML = step === 3 ? '&larr;' : 'Ubah Tim';
         nextBtn.style.display = step < 3 ? 'inline-flex' : 'none';
         if (submitContinueBtn) submitContinueBtn.style.display = step === 3 ? 'inline-flex' : 'none';
         submitBtn.style.display = step === 3 ? 'inline-flex' : 'none';
+
+        updateExpressBar();
 
         if (step === 2) {
             renderPenerimaList();
         }
         if (step === 3) {
+            const srCard = document.getElementById('srStep3InfoCard');
+            if (srCard) srCard.style.display = jenis === 'sr' ? 'block' : 'none';
             document.getElementById('pipaFieldsCard').style.display = jenis === 'pipa' ? 'block' : 'none';
             updateStageChecklistCard();
             fetchGps();
@@ -1119,6 +1217,8 @@
                 return;
             }
             if (jenis === 'pipa') {
+                goToStep(3);
+            } else if (selectedPenerima && !selectedPenerima.resume_url) {
                 goToStep(3);
             } else {
                 goToStep(2);
@@ -1296,6 +1396,19 @@
         if (id === 'tanggalInput') el?.addEventListener('change', handler);
     });
 
+    // Ingat preferensi estafet multi-titik harian (sessionStorage)
+    const continueNextCb = document.getElementById('continueNextCb');
+    if (continueNextCb) {
+        try {
+            if (sessionStorage.getItem(CONTINUE_NEXT_KEY) === '1' || new URLSearchParams(window.location.search).get('next') === '1') {
+                continueNextCb.checked = true;
+            }
+            continueNextCb.addEventListener('change', () => {
+                sessionStorage.setItem(CONTINUE_NEXT_KEY, continueNextCb.checked ? '1' : '0');
+            });
+        } catch (_) {}
+    }
+
     // Restore preselected penerima atau draft sebelumnya (auto-expire 12 jam)
     if (PRESELECTED_ID) {
         const match = PENERIMA_DATA.find((p) => p.id === PRESELECTED_ID);
@@ -1344,6 +1457,19 @@
 
     updateBackdateNotice();
     updatePetugasSummary();
+
+    // Express Same-Day Flow: jika absensi hari ini sudah tercatat, langsung lewati Langkah 1!
+    const currentTgl = document.getElementById('tanggalInput')?.value || TODAY_DATE;
+    const { checked: initialChecked } = getSelectedPetugas();
+    if (SMART_DEFAULT_TODAY && currentTgl === TODAY_DATE && initialChecked.length > 0) {
+        if (PRESELECTED_ID && selectedPenerima && !selectedPenerima.resume_url) {
+            goToStep(3);
+        } else if (getJenis() === 'pipa' && !PRESELECTED_ID) {
+            goToStep(3);
+        } else {
+            goToStep(2);
+        }
+    }
 })();
 </script>
 @endpush

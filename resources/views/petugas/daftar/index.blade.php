@@ -56,7 +56,7 @@
             </div>
         @else
             <div class="chip-row">
-                <a href="{{ route('petugas.daftar', array_filter(['tab' => 'pekerjaan', 'q' => $search, 'tanggal' => $tanggal ?? ''])) }}" class="chip {{ $jenis === '' && $periode === '' ? 'is-active' : '' }}">Semua</a>
+                <a href="{{ route('petugas.daftar', array_filter(['tab' => 'pekerjaan', 'q' => $search])) }}" class="chip {{ $jenis === '' && $periode === '' && ($tanggal ?? '') === '' ? 'is-active' : '' }}">Semua</a>
                 <a href="{{ route('petugas.daftar', array_filter(['tab' => 'pekerjaan', 'q' => $search, 'periode' => 'hari_ini', 'jenis' => $jenis])) }}" class="chip {{ $periode === 'hari_ini' && !($tanggal ?? '') ? 'is-active' : '' }}">Hari Ini ({{ $todaySummary['total_sesi'] }})</a>
                 <a href="{{ route('petugas.daftar', array_filter(['tab' => 'pekerjaan', 'q' => $search, 'jenis' => 'sr', 'periode' => $periode, 'tanggal' => $tanggal ?? ''])) }}" class="chip {{ $jenis === 'sr' ? 'is-active' : '' }}">Pemasangan SR</a>
                 <a href="{{ route('petugas.daftar', array_filter(['tab' => 'pekerjaan', 'q' => $search, 'jenis' => 'pipa', 'periode' => $periode, 'tanggal' => $tanggal ?? ''])) }}" class="chip {{ $jenis === 'pipa' ? 'is-active' : '' }}">Jalur Pipa</a>
@@ -161,14 +161,21 @@
             <div class="stack" style="gap:12px;">
                 @foreach($groupedWork as $dateKey => $dayItems)
                     @php
-                        $daySr = $dayItems->where('jenis_pekerjaan', \App\Models\AbsensiKegiatan::JENIS_SR)->count();
-                        $dayPipa = $dayItems->where('jenis_pekerjaan', \App\Models\AbsensiKegiatan::JENIS_PIPA)->count();
-                        $dayFoto = $dayItems->sum(fn ($x) => $x->fotoKegiatan->count());
+                        $dayTotal = $dailyTotalsByDate[$dateKey] ?? null;
+                        $daySr = $dayTotal ? $dayTotal['sr'] : $dayItems->where('jenis_pekerjaan', \App\Models\AbsensiKegiatan::JENIS_SR)->count();
+                        $dayPipa = $dayTotal ? $dayTotal['pipa'] : $dayItems->where('jenis_pekerjaan', \App\Models\AbsensiKegiatan::JENIS_PIPA)->count();
+                        $dayFoto = $dayTotal ? $dayTotal['foto'] : $dayItems->sum(fn ($x) => $x->fotoKegiatan->count());
+                        $isSplitAcrossPages = $dayTotal && $dayTotal['total'] > $dayItems->count();
                         $dayTitle = \Carbon\Carbon::parse($dateKey)->translatedFormat('l, d M Y');
                     @endphp
                     <details class="card-tonal" open style="padding:12px;">
                         <summary style="cursor:pointer; list-style:none; display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; font-weight:800; font-size:14px;">
-                            <span>{{ $dayTitle }}</span>
+                            <span>
+                                {{ $dayTitle }}
+                                @if($isSplitAcrossPages)
+                                    <span class="muted" style="font-size:11px; font-weight:500;">({{ $dayItems->count() }} dari {{ $dayTotal['total'] }} di halaman ini)</span>
+                                @endif
+                            </span>
                             <span style="display:flex; gap:5px; flex-wrap:wrap; font-weight:700;">
                                 @if($daySr > 0)
                                     <span class="badge badge-primary">{{ $daySr }} SR</span>

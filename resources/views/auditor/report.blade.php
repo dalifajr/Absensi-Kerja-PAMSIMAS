@@ -241,14 +241,21 @@
                 <div class="stack" style="gap:12px;">
                     @foreach($groupedByDate as $dateKey => $dayItems)
                         @php
-                            $daySrCount = $dayItems->where('jenis_pekerjaan', \App\Models\AbsensiKegiatan::JENIS_SR)->count();
-                            $dayPipaCount = $dayItems->where('jenis_pekerjaan', \App\Models\AbsensiKegiatan::JENIS_PIPA)->count();
-                            $dayFotoCount = $dayItems->sum(fn ($x) => $x->fotoKegiatan->count());
+                            $dayTotal = $dailyTotalsByDate[$dateKey] ?? null;
+                            $daySrCount = $dayTotal ? $dayTotal['sr'] : $dayItems->where('jenis_pekerjaan', \App\Models\AbsensiKegiatan::JENIS_SR)->count();
+                            $dayPipaCount = $dayTotal ? $dayTotal['pipa'] : $dayItems->where('jenis_pekerjaan', \App\Models\AbsensiKegiatan::JENIS_PIPA)->count();
+                            $dayFotoCount = $dayTotal ? $dayTotal['foto'] : $dayItems->sum(fn ($x) => $x->fotoKegiatan->count());
+                            $isSplitAcrossPages = $dayTotal && $dayTotal['total'] > $dayItems->count();
                             $dateHeading = \Carbon\Carbon::parse($dateKey)->translatedFormat('l, d M Y');
                         @endphp
                         <details class="card-tonal" open style="padding:12px;">
                             <summary style="cursor:pointer; list-style:none; display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; font-weight:800; font-size:14px;">
-                                <span>{{ $dateHeading }}</span>
+                                <span>
+                                    {{ $dateHeading }}
+                                    @if($isSplitAcrossPages)
+                                        <span class="muted" style="font-size:11px; font-weight:500;">({{ $dayItems->count() }} dari {{ $dayTotal['total'] }} di halaman ini)</span>
+                                    @endif
+                                </span>
                                 <span style="display:flex; gap:5px; flex-wrap:wrap; font-weight:700;">
                                     @if($daySrCount > 0)
                                         <span class="badge badge-primary">{{ $daySrCount }} SR</span>
