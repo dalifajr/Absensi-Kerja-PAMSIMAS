@@ -523,8 +523,14 @@ class AuditorShareAndWatermarkRepairTest extends TestCase
         $this->assertSame(AbsensiKegiatan::TAHAP_SR_GALIAN_PASANG, $foto->tahap_pekerjaan);
         $this->assertSame(AbsensiKegiatan::TAHAP_SR_GALIAN_PASANG, $kegiatan->tahap_pekerjaan);
         $this->assertSame([AbsensiKegiatan::TAHAP_SR_GALIAN_PASANG], $kegiatan->tahapan_pekerjaan);
-        Storage::disk('local')->assertExists(PhotoWatermarkRepairService::BACKUP_PREFIX . $path);
+        Storage::disk('local')->assertExists('kegiatan_backup_wm/' . $path);
         $this->assertNotSame($rawJpeg, Storage::disk('local')->get($path));
+
+        // Jalankan repair kedua kali -> tetap berhasil & membaca dari backup asli tanpa merusak backup
+        $backupBefore = Storage::disk('local')->get('kegiatan_backup_wm/' . $path);
+        $this->artisan('hamp:repair-watermarks', ['--scope' => 'merged-sr'])
+            ->assertExitCode(0);
+        $this->assertSame($backupBefore, Storage::disk('local')->get('kegiatan_backup_wm/' . $path));
 
         // Submit form dengan nama tahap lama (mis. dari cache browser) tetap diterima dan dinormalisasi ke tahap baru
         $penerima2 = PenerimaBantuan::query()->orderBy('no_urut_pdf')->skip(1)->firstOrFail();
@@ -539,7 +545,7 @@ class AuditorShareAndWatermarkRepairTest extends TestCase
         ])->assertOk();
 
         $savedFoto = FotoKegiatan::query()
-            ->whereHas('absensiKegiatan', fn ($q) => $q->where('penerima_bantuan_id', $penerima2->id))
+            ->whereHas('kegiatan', fn ($q) => $q->where('penerima_bantuan_id', $penerima2->id))
             ->firstOrFail();
         $this->assertSame(AbsensiKegiatan::TAHAP_SR_GALIAN_PASANG, $savedFoto->tahap_pekerjaan);
     }
@@ -640,8 +646,85 @@ class AuditorShareAndWatermarkRepairTest extends TestCase
         $this->get('/petugas/absensi/buat?next=1')
             ->assertOk()
             ->assertSee('expressAttendanceBar')
-            ->assertSee('Absensi Hari Ini Aktif')
+            ->assertSee('Tim Hari Ini')
+            ->assertSee('Ubah Tim / Tgl')
             ->assertSee('continueNextCb')
             ->assertSee($petugas->nama);
+
+        // Estafet backdate (kemarin) & jenis Pipa tetap mempertahankan tanggal & jenis pada redirect_url
+        $yesterday = now('Asia/Jakarta')->subDay()->toDateString();
+        $p2 = PenerimaBantuan::query()->orderBy('no_urut_pdf')->skip(1)->firstOrFail();
+
+        $backdateResp = $this->postJson('/petugas/absensi', [
+            'idempotency_key' => (string) Str::uuid(),
+            'tanggal' => $yesterday,
+            'petugas_ids' => [$petugas->id],
+            'jenis_pekerjaan' => 'sr',
+            'penerima_bantuan_id' => $p2->id,
+            'continue_next' => true,
+            'photos' => [UploadedFile::fake()->image('bd1.jpg', 640, 480)],
+            'photo_stages' => ['Titik nol'],
+        ])->assertOk();
+
+        $bdUrl = (string) $backdateResp->json('redirect_url');
+        $this->assertStringContainsString('/petugas/absensi/buat?next=1', $bdUrl);
+        $this->assertStringContainsString("tanggal={$yesterday}", $bdUrl);
+
+        $this->get("/petugas/absensi/buat?next=1&tanggal={$yesterday}")
+            ->assertOk()
+            ->assertSee("value=\"{$yesterday}\"", false)
+            ->assertSee('RECENT_DATE_TEAMS');
+
+        $pipaRelayResp = $this->postJson('/petugas/absensi', [
+            'idempotency_key' => (string) Str::uuid(),
+            'tanggal' => $today,
+            'petugas_ids' => [$petugas->id],
+            'jenis_pekerjaan' => 'pipa',
+            'lokasi_titik' => 'Segmen Estafet 1',
+            'panjang_pipa_meter' => 30,
+            'continue_next' => true,
+            'photos' => [UploadedFile::fake()->image('pipa_rel.jpg', 640, 480)],
+            'photo_stages' => ['Foto sebelum di gali'],
+        ])->assertOk();
+
+        $pipaUrl = (string) $pipaRelayResp->json('redirect_url');
+        $this->assertStringContainsString('/petugas/absensi/buat?next=1', $pipaUrl);
+        $this->assertStringContainsString('jenis=pipa', $pipaUrl);
+
+        // Melengkapi tahap 5 (Serah Terima) setelah 4 foto tahap 1-4 sebelumnya TIDAK boleh memunculkan peringatan "< 5 foto"
+        $p3 = PenerimaBantuan::query()->orderBy('no_urut_pdf')->skip(2)->firstOrFail();
+        $this->postJson('/petugas/absensi', [
+            'idempotency_key' => (string) Str::uuid(),
+            'tanggal' => $yesterday,
+            'petugas_ids' => [$petugas->id],
+            'jenis_pekerjaan' => 'sr',
+            'penerima_bantuan_id' => $p3->id,
+            'photos' => [
+                UploadedFile::fake()->image('p3_1.jpg', 640, 480),
+                UploadedFile::fake()->image('p3_2.jpg', 640, 480),
+                UploadedFile::fake()->image('p3_3.jpg', 640, 480),
+                UploadedFile::fake()->image('p3_4.jpg', 640, 480),
+            ],
+            'photo_stages' => AbsensiKegiatan::srPrereqStages(),
+        ])->assertOk();
+
+        $finalStageResp = $this->postJson('/petugas/absensi', [
+            'idempotency_key' => (string) Str::uuid(),
+            'tanggal' => $today,
+            'petugas_ids' => [$petugas->id],
+            'jenis_pekerjaan' => 'sr',
+            'penerima_bantuan_id' => $p3->id,
+            'photos' => [UploadedFile::fake()->image('p3_5.jpg', 640, 480)],
+            'photo_stages' => ['Serah Terima'],
+        ])->assertOk();
+
+        $this->assertNull($finalStageResp->json('warning'));
+        $this->assertSame('selesai', $p3->fresh()->status);
+
+        // Form pencarian Tab Pekerjaan saat filter periode=hari_ini mempertahankan hidden input periode & tombol Reset
+        $this->get('/petugas/daftar?tab=pekerjaan&periode=hari_ini')
+            ->assertOk()
+            ->assertSee('name="periode" value="hari_ini"', false)
+            ->assertSee('>Reset<', false);
     }
 }

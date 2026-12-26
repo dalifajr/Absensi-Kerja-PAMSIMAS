@@ -96,12 +96,13 @@
                         <div class="photo-grid">
                             @foreach($k->fotoKegiatan as $foto)
                                 @php($capStage = $foto->tahap_pekerjaan ?: $k->tahap_pekerjaan)
-                                <div class="photo-thumb-card" style="cursor:pointer;" onclick="window.openPhotoLightbox('{{ $foto->url() }}', '{{ addslashes($penerima->nama . ($capStage ? ' - ' . $capStage : '')) }} ({{ $k->tanggal->translatedFormat('d M Y') }})')">
+                                @php($capText = $penerima->nama . ($capStage ? ' - ' . $capStage : '') . ' (' . $k->tanggal->translatedFormat('d M Y') . ')')
+                                <button type="button" class="photo-thumb-card" style="padding:0; border:none; cursor:pointer;" data-lightbox-src="{{ $foto->url() }}" data-lightbox-caption="{{ $capText }}">
                                     <img src="{{ $foto->url() }}" alt="Foto SR {{ $penerima->nama }}" loading="lazy">
                                     @if($capStage)
                                         <span style="position:absolute; left:6px; bottom:6px; right:6px; background:rgba(15,23,42,0.82); color:#fff; font-size:11px; font-weight:700; padding:3px 6px; border-radius:6px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">{{ $capStage }}</span>
                                     @endif
-                                </div>
+                                </button>
                             @endforeach
                         </div>
                     @endif

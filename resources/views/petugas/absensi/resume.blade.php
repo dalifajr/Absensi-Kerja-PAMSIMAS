@@ -174,6 +174,8 @@
                 </div>
             </div>
 
+            <div id="watermarkPreviewInfo" class="card-tonal" style="margin-bottom:10px; font-size:13px;"></div>
+
             <div class="grid-2" style="margin-bottom:12px;">
                 <button type="button" id="cameraBtn" class="btn btn-primary btn-full">Ambil dari Kamera</button>
                 <button type="button" id="galleryBtn" class="btn btn-tonal btn-full">Pilih dari Galeri</button>
@@ -263,6 +265,8 @@
     let gpsCoords = { lat: null, lng: null };
     let gpsAddress = '';
     let isProcessingPhotos = false;
+    let pendingRewatermark = false;
+    let lokasiDirtyAfterPhoto = false;
     let isSubmitting = false;
     let lastRequestedSesi = 'berjalan';
 
@@ -361,6 +365,41 @@
     function useGpsForWatermark() {
         const cb = document.getElementById('useGpsWatermarkCb');
         return cb ? cb.checked : true;
+    }
+
+    function dedupeAddress(raw) {
+        const stripPref = (s) => String(s || '').trim().replace(/^(?:desa|kelurahan|kel\.?|kecamatan|kec\.?|kabupaten|kab\.?)\s+/i, '').trim();
+        const desaClean = stripPref(DESA_DEFAULT || 'Tanjung Makmur');
+        const kecClean = stripPref(KEC_DEFAULT || 'Sinar Peninjauan');
+        const seen = new Map();
+        const out = [];
+        String(raw || '').split(',').forEach((part) => {
+            let trimmed = part.trim();
+            if (!trimmed) return;
+            trimmed = trimmed.replace(/\b(?:desa\s+)?marga\s*mulya\b/gi, `Desa ${desaClean}`);
+            const core = stripPref(trimmed).toLowerCase() || trimmed.toLowerCase();
+            if (seen.has(core)) {
+                const idx = seen.get(core);
+                if ((core === desaClean.toLowerCase() || core === kecClean.toLowerCase()) && trimmed.length > out[idx].length) {
+                    out[idx] = trimmed;
+                }
+                return;
+            }
+            seen.set(core, out.length);
+            out.push(trimmed);
+        });
+        return out.join(', ');
+    }
+
+    function updateWatermarkPreviewInfo() {
+        const el = document.getElementById('watermarkPreviewInfo');
+        if (!el) return;
+        const lok = (document.getElementById('lokasiInput')?.value || '').trim();
+        const useGps = useGpsForWatermark() && Boolean(gpsAddress);
+        const fullLok = useGps
+            ? dedupeAddress([lok, gpsAddress].filter(Boolean).join(', '))
+            : dedupeAddress([lok, `Desa ${DESA_DEFAULT}`, `Kec. ${KEC_DEFAULT}`].filter(Boolean).join(', '));
+        el.innerHTML = `<strong>Alamat pada Watermark Foto Baru:</strong> ${escapeHtml(fullLok)}`;
     }
 
     function buildPhotoMeta(stageName) {
@@ -463,7 +502,13 @@
     }
 
     async function rewatermarkAll() {
-        if (processedPhotos.length === 0 || isProcessingPhotos) return;
+        if (processedPhotos.length === 0) return;
+        if (isProcessingPhotos) {
+            pendingRewatermark = true;
+            return;
+        }
+        pendingRewatermark = false;
+        lokasiDirtyAfterPhoto = false;
         setBusy(true);
         const queueEl = document.getElementById('photoQueueStatus');
         queueEl.style.display = 'block';
@@ -482,6 +527,10 @@
         } finally {
             queueEl.style.display = 'none';
             setBusy(false);
+            if (pendingRewatermark && processedPhotos.length > 0) {
+                pendingRewatermark = false;
+                rewatermarkAll();
+            }
         }
     }
 
@@ -496,10 +545,16 @@
         const missingGpsCount = (useGpsForWatermark() && gpsCoords.lat && gpsCoords.lng)
             ? processedPhotos.filter((p) => !p.hasGps).length
             : 0;
-        rewmBtn.textContent = missingGpsCount > 0
-            ? `Perbarui Watermark (${missingGpsCount} belum GPS)`
-            : 'Perbarui Watermark';
-        rewmBtn.className = 'btn btn-sm ' + (missingGpsCount > 0 ? 'btn-primary' : 'btn-tonal');
+        if (missingGpsCount > 0) {
+            rewmBtn.textContent = `Perbarui Watermark (${missingGpsCount} belum GPS)`;
+            rewmBtn.className = 'btn btn-sm btn-primary';
+        } else if (lokasiDirtyAfterPhoto) {
+            rewmBtn.textContent = 'Perbarui Watermark (lokasi diubah)';
+            rewmBtn.className = 'btn btn-sm btn-primary';
+        } else {
+            rewmBtn.textContent = 'Perbarui Watermark';
+            rewmBtn.className = 'btn btn-sm btn-tonal';
+        }
 
         grid.innerHTML = '';
         processedPhotos.forEach((p, idx) => {
@@ -556,7 +611,13 @@
                 const gpsCb = document.getElementById('useGpsWatermarkCb');
                 if (gpsCb && !inProjectArea) {
                     gpsCb.checked = false;
+                    if (processedPhotos.some((p) => p.hasGps)) {
+                        updateWatermarkPreviewInfo();
+                        rewatermarkAll();
+                        return;
+                    }
                 }
+                updateWatermarkPreviewInfo();
                 renderPreviews();
                 return;
             }
@@ -610,6 +671,10 @@
         barEl.style.width = '40%';
 
         const formData = new FormData(document.getElementById('resumeForm'));
+        if (!useGpsForWatermark()) {
+            formData.set('latitude', '');
+            formData.set('longitude', '');
+        }
         formData.delete('petugas_ids[]');
         checkedPetugas.forEach((id) => formData.append('petugas_ids[]', id));
         processedPhotos.forEach((p) => {
@@ -674,6 +739,21 @@
     document.getElementById('cameraInput')?.addEventListener('change', (e) => handleFiles(e.target.files));
     document.getElementById('galleryInput')?.addEventListener('change', (e) => handleFiles(e.target.files));
     document.getElementById('retryGpsBtn')?.addEventListener('click', fetchGps);
+    document.getElementById('useGpsWatermarkCb')?.addEventListener('change', () => {
+        updateWatermarkPreviewInfo();
+        if (processedPhotos.length > 0 && !isProcessingPhotos) {
+            rewatermarkAll();
+        } else {
+            renderPreviews();
+        }
+    });
+    document.getElementById('lokasiInput')?.addEventListener('input', () => {
+        updateWatermarkPreviewInfo();
+        if (processedPhotos.length > 0) {
+            lokasiDirtyAfterPhoto = true;
+            renderPreviews();
+        }
+    });
     rewmBtn?.addEventListener('click', rewatermarkAll);
     saveContinueBtn?.addEventListener('click', () => submitResume('berjalan'));
     saveFinishBtn?.addEventListener('click', () => submitResume('selesai_hari_ini'));
@@ -694,6 +774,7 @@
     });
 
     updateChecklist();
+    updateWatermarkPreviewInfo();
     fetchGps();
 })();
 </script>

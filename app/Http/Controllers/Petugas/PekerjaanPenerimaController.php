@@ -46,8 +46,8 @@ class PekerjaanPenerimaController extends Controller
 
         $pekerjaanQuery = AbsensiKegiatan::query()
             ->with(['penerimaBantuan:id,nama,status', 'petugas:id,nama', 'fotoKegiatan'])
-            ->orderByRaw("CASE WHEN status_sesi = 'berjalan' THEN 0 ELSE 1 END")
             ->orderByDesc('tanggal')
+            ->orderByRaw("CASE WHEN status_sesi = 'berjalan' THEN 0 ELSE 1 END")
             ->orderByDesc('id');
 
         if (in_array($jenis, [AbsensiKegiatan::JENIS_SR, AbsensiKegiatan::JENIS_PIPA], true)) {
@@ -82,7 +82,13 @@ class PekerjaanPenerimaController extends Controller
         $dailyTotalsByDate = [];
         if (count($datesOnPage) > 0) {
             $dayRows = (clone $pekerjaanQuery)
-                ->whereIn('tanggal', $datesOnPage)
+                ->setEagerLoads([])
+                ->reorder()
+                ->where(function ($q) use ($datesOnPage) {
+                    foreach ($datesOnPage as $d) {
+                        $q->orWhereDate('tanggal', $d);
+                    }
+                })
                 ->withCount('fotoKegiatan')
                 ->get(['id', 'tanggal', 'jenis_pekerjaan']);
 

@@ -277,7 +277,14 @@ class PhotoWatermarkRepairService
         }
 
         try {
-            $binary = Storage::disk($disk)->get($foto->file_path);
+            $backupPath = 'kegiatan_backup_wm/' . ltrim($foto->file_path, '/');
+            $hasBackup = Storage::disk('local')->exists($backupPath);
+
+            // Jika backup asli sudah tersedia, baca dari backup agar render ulang berulang tidak menurunkan kualitas JPEG
+            $binary = $hasBackup
+                ? Storage::disk('local')->get($backupPath)
+                : Storage::disk($disk)->get($foto->file_path);
+
             if (! is_string($binary) || $binary === '') {
                 return ['status' => 'failed', 'detected_box_y' => null, 'error' => 'File foto kosong.'];
             }
@@ -304,8 +311,7 @@ class PhotoWatermarkRepairService
             }
 
             // Backup file asli sebelum modifikasi pertama kali
-            $backupPath = 'kegiatan_backup_wm/' . ltrim($foto->file_path, '/');
-            if (! Storage::disk('local')->exists($backupPath)) {
+            if (! $hasBackup) {
                 Storage::disk('local')->put($backupPath, $binary);
             }
 

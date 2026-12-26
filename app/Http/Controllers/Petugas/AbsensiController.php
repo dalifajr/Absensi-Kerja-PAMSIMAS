@@ -29,30 +29,64 @@ class AbsensiController extends Controller
         $setting = ProjectSetting::current();
         $today = now()->toDateString();
 
+        $rawTanggal = (string) $request->query('tanggal', '');
+        $workDate = (preg_match('/^\d{4}-\d{2}-\d{2}$/', $rawTanggal) && $rawTanggal <= $today)
+            ? $rawTanggal
+            : $today;
+
+        $rawJenis = (string) $request->query('jenis', '');
+        $initialJenis = in_array($rawJenis, [AbsensiKegiatan::JENIS_SR, AbsensiKegiatan::JENIS_PIPA], true)
+            ? $rawJenis
+            : AbsensiKegiatan::JENIS_SR;
+        $isNextRelay = $request->boolean('next');
+
         $petugasList = Petugas::query()
             ->aktif()
             ->orderBy('nama')
             ->get();
         $activePetugasIds = $petugasList->pluck('id')->all();
 
-        // Smart Default Kehadiran Harian: samakan dengan laporan terakhir hari ini agar pekerja absen tidak salah tercentang
-        $latestToday = AbsensiKegiatan::query()
+        // Smart Default Kehadiran Harian: samakan dengan laporan terakhir pada tanggal kerja terpilih (hari ini atau tanggal susulan)
+        $latestForWorkDate = AbsensiKegiatan::query()
             ->with('petugas:id')
-            ->whereDate('tanggal', $today)
+            ->whereDate('tanggal', $workDate)
             ->orderByDesc('id')
             ->first();
 
         $smartDefaultFromToday = false;
         $defaultPetugasIds = $activePetugasIds;
-        $todaySessionCount = AbsensiKegiatan::query()->whereDate('tanggal', $today)->count();
-        if ($latestToday) {
-            $todayIds = array_values(array_intersect(
-                $latestToday->petugas->pluck('id')->all(),
+        $todaySessionCount = AbsensiKegiatan::query()->whereDate('tanggal', $workDate)->count();
+        if ($latestForWorkDate) {
+            $dateIds = array_values(array_intersect(
+                $latestForWorkDate->petugas->pluck('id')->all(),
                 $activePetugasIds
             ));
-            if (count($todayIds) > 0) {
-                $defaultPetugasIds = $todayIds;
+            if (count($dateIds) > 0) {
+                $defaultPetugasIds = $dateIds;
                 $smartDefaultFromToday = true;
+            }
+        }
+
+        // Peta ringkas tim hadir 14 hari terakhir (untuk auto-sync saat petugas memilih tanggal susulan di Langkah 1)
+        $recentLogs = AbsensiKegiatan::query()
+            ->with('petugas:id')
+            ->whereDate('tanggal', '>=', now()->subDays(14)->toDateString())
+            ->orderByDesc('tanggal')
+            ->orderByDesc('id')
+            ->get(['id', 'tanggal']);
+
+        $recentDateTeams = [];
+        foreach ($recentLogs as $rLog) {
+            $dKey = $rLog->tanggal->toDateString();
+            if (isset($recentDateTeams[$dKey])) {
+                continue;
+            }
+            $ids = array_values(array_intersect(
+                $rLog->petugas->pluck('id')->all(),
+                $activePetugasIds
+            ));
+            if (count($ids) > 0) {
+                $recentDateTeams[$dKey] = $ids;
             }
         }
 
@@ -79,17 +113,17 @@ class AbsensiController extends Controller
             ->limit(5)
             ->get();
 
-        $todayPenerimaIds = AbsensiKegiatan::query()
-            ->whereDate('tanggal', $today)
+        $workDatePenerimaIds = AbsensiKegiatan::query()
+            ->whereDate('tanggal', $workDate)
             ->whereNotNull('penerima_bantuan_id')
             ->pluck('penerima_bantuan_id')
             ->unique()
             ->values()
             ->all();
 
-        $activeTodayByPenerima = $activeTodaySessions
-            ->whereNotNull('penerima_bantuan_id')
-            ->keyBy('penerima_bantuan_id');
+        $activeTodayByPenerima = $workDate === $today
+            ? $activeTodaySessions->whereNotNull('penerima_bantuan_id')->keyBy('penerima_bantuan_id')
+            : collect();
 
         $recentPipaSegments = AbsensiKegiatan::query()
             ->where('jenis_pekerjaan', AbsensiKegiatan::JENIS_PIPA)
@@ -112,9 +146,10 @@ class AbsensiController extends Controller
             ->orderBy('nama')
             ->get(['id', 'no_urut_pdf', 'id_cpm', 'nama', 'desa', 'kecamatan', 'lokasi_titik', 'status']);
 
-        $penerimaPayload = $penerimaList->map(function (PenerimaBantuan $p) use ($todayPenerimaIds, $activeTodayByPenerima) {
+        $penerimaPayload = $penerimaList->map(function (PenerimaBantuan $p) use ($workDatePenerimaIds, $activeTodayByPenerima) {
             $prog = $p->srProgress();
             $activeSess = $activeTodayByPenerima->get($p->id);
+            $existingPhotoCount = (int) $p->absensiKegiatan->sum(fn ($k) => $k->fotoKegiatan->count());
 
             return [
                 'id' => $p->id,
@@ -130,7 +165,8 @@ class AbsensiController extends Controller
                 'progress_count' => $prog['completed_count'],
                 'progress_total' => $prog['total'],
                 'progress_percent' => $prog['percent'],
-                'has_today_session' => in_array($p->id, $todayPenerimaIds, true),
+                'existing_photo_count' => $existingPhotoCount,
+                'has_today_session' => in_array($p->id, $workDatePenerimaIds, true),
                 'active_today_session_id' => $activeSess?->id,
                 'resume_url' => $activeSess ? route('petugas.absensi.resume', $activeSess) : null,
             ];
@@ -141,6 +177,10 @@ class AbsensiController extends Controller
             'petugasList' => $petugasList,
             'defaultPetugasIds' => $defaultPetugasIds,
             'smartDefaultFromToday' => $smartDefaultFromToday,
+            'workDate' => $workDate,
+            'initialJenis' => $initialJenis,
+            'isNextRelay' => $isNextRelay,
+            'recentDateTeams' => $recentDateTeams,
             'todayPetugasNames' => $todayPetugasNames,
             'todaySessionCount' => $todaySessionCount,
             'activeTodaySessions' => $activeTodaySessions,
@@ -332,8 +372,16 @@ class AbsensiController extends Controller
         $message = "Absensi tanggal {$tanggalLabel} ({$petugasRecorded} petugas hadir) dan dokumentasi {$kegiatan->jenisLabel()} berhasil disimpan.{$sesiNote}";
         $warning = null;
 
-        if ($kegiatan->isSr() && $photoCount < 5) {
-            $warning = "Catatan: Dokumentasi SR baru berisi {$photoCount} foto (disarankan minimal 5 foto). Data tetap tersimpan.";
+        if ($kegiatan->isSr() && $kegiatan->penerima_bantuan_id) {
+            $penerimaAfter = PenerimaBantuan::query()->find($kegiatan->penerima_bantuan_id);
+            $totalBeneficiaryPhotos = FotoKegiatan::query()
+                ->whereHas('kegiatan', fn ($q) => $q->where('penerima_bantuan_id', $kegiatan->penerima_bantuan_id))
+                ->count();
+            $isSrComplete = $penerimaAfter && $penerimaAfter->status === PenerimaBantuan::STATUS_SELESAI;
+
+            if (! $isSrComplete && $totalBeneficiaryPhotos < 5) {
+                $warning = "Catatan: Dokumentasi SR baru berisi {$totalBeneficiaryPhotos} foto (disarankan minimal 5 foto). Data tetap tersimpan.";
+            }
         }
 
         return $this->respondSuccess($request, $kegiatan, $message, $warning, $request->boolean('continue_next'));
@@ -702,9 +750,19 @@ class AbsensiController extends Controller
         ?string $warning = null,
         bool $continueNext = false
     ): JsonResponse|RedirectResponse {
-        $redirectUrl = $continueNext
-            ? route('petugas.absensi.create', ['next' => 1])
-            : route('petugas.daftar', ['tab' => 'pekerjaan']);
+        if ($continueNext) {
+            $nextParams = ['next' => 1];
+            $kegDate = $kegiatan->tanggal ? $kegiatan->tanggal->toDateString() : now()->toDateString();
+            if ($kegDate !== now()->toDateString()) {
+                $nextParams['tanggal'] = $kegDate;
+            }
+            if ($kegiatan->isPipa()) {
+                $nextParams['jenis'] = AbsensiKegiatan::JENIS_PIPA;
+            }
+            $redirectUrl = route('petugas.absensi.create', $nextParams);
+        } else {
+            $redirectUrl = route('petugas.daftar', ['tab' => 'pekerjaan']);
+        }
 
         if ($request->expectsJson()) {
             $request->session()->flash('success', $message);

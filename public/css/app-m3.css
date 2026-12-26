@@ -1198,9 +1198,11 @@ tfoot .sticky-col {
   }
 }
 
-.app-main > .stack,
-.admin-main > .stack {
-  animation: 220ms var(--motion-standard) both m3PageEnter;
+@supports not (view-transition-name: root) {
+  .app-main > .stack,
+  .admin-main > .stack {
+    animation: 220ms var(--motion-standard) both m3PageEnter;
+  }
 }
 
 .step-animate-in {
@@ -1240,11 +1242,6 @@ label.check-card:active,
 #pillStep2,
 #pillStep3 {
   transition: background-color 240ms var(--motion-standard);
-}
-
-.photo-stage-item,
-.photo-thumb-card {
-  animation: 200ms var(--motion-standard) both m3ModalPop;
 }
 
 details[open] > *:not(summary) {

@@ -37,12 +37,15 @@
             @if($tab === 'pekerjaan' && $jenis)
                 <input type="hidden" name="jenis" value="{{ $jenis }}">
             @endif
+            @if($tab === 'pekerjaan' && $periode && !($tanggal ?? ''))
+                <input type="hidden" name="periode" value="{{ $periode }}">
+            @endif
             <input type="search" name="q" value="{{ $search }}" enterkeyhint="search" class="form-control" placeholder="{{ $tab === 'penerima' ? 'Cari nama penerima manfaat...' : 'Cari nama penerima, lokasi, atau kegiatan...' }}" style="flex:1; min-width:190px;">
             @if($tab === 'pekerjaan')
                 <input type="date" name="tanggal" value="{{ $tanggal ?? '' }}" aria-label="Filter tanggal pekerjaan" class="form-control" style="width:auto; min-width:148px;">
             @endif
             <button type="submit" class="btn btn-primary btn-sm">Cari</button>
-            @if($search || $status || $jenis || ($tanggal ?? ''))
+            @if($search || $status || $jenis || $periode || ($tanggal ?? ''))
                 <a href="{{ route('petugas.daftar', ['tab' => $tab]) }}" class="btn btn-outlined btn-sm">Reset</a>
             @endif
         </form>

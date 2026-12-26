@@ -271,7 +271,13 @@ class AuditorShareService
         $dailyTotalsByDate = [];
         if (count($datesOnPage) > 0) {
             $dayRows = (clone $pekerjaanQuery)
-                ->whereIn('tanggal', $datesOnPage)
+                ->setEagerLoads([])
+                ->reorder()
+                ->where(function ($q) use ($datesOnPage) {
+                    foreach ($datesOnPage as $d) {
+                        $q->orWhereDate('tanggal', $d);
+                    }
+                })
                 ->withCount('fotoKegiatan')
                 ->get(['id', 'tanggal', 'jenis_pekerjaan']);
 

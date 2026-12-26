@@ -15,7 +15,9 @@ class EnsurePetugasPinAuthenticated
     {
         // Admin yang sudah login otomatis memiliki akses penuh ke portal petugas
         if (Auth::check()) {
-            AbsensiKegiatan::autoCloseExpiredSessionsThrottled();
+            if ($request->isMethod('GET')) {
+                AbsensiKegiatan::autoCloseExpiredSessionsThrottled();
+            }
 
             return $next($request);
         }
@@ -25,7 +27,9 @@ class EnsurePetugasPinAuthenticated
         $sessionVersion = (int) $request->session()->get('petugas_pin_version', 0);
 
         if ($authenticated && $sessionVersion === (int) $setting->pin_version) {
-            AbsensiKegiatan::autoCloseExpiredSessionsThrottled();
+            if ($request->isMethod('GET')) {
+                AbsensiKegiatan::autoCloseExpiredSessionsThrottled();
+            }
 
             return $next($request);
         }

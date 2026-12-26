@@ -51,8 +51,15 @@ echo "[INFO] Membersihkan cache lama & menjalankan migrasi database..."
 php artisan optimize:clear
 php artisan migrate --force
 
-echo "[INFO] Menyelaraskan watermark foto lama untuk tahap SR gabungan (aman & otomatis backup)..."
-sudo -u www-data php artisan hamp:repair-watermarks --scope=merged-sr || true
+WM_MERGED_MARKER="${APP_DIR}/storage/app/.wm_merged_sr_repaired"
+if [[ ! -f "${WM_MERGED_MARKER}" ]]; then
+    echo "[INFO] Menyelaraskan watermark foto lama untuk tahap SR gabungan (satu kali jalan, otomatis backup)..."
+    if sudo -u www-data php artisan hamp:repair-watermarks --scope=merged-sr; then
+        sudo -u www-data touch "${WM_MERGED_MARKER}" || touch "${WM_MERGED_MARKER}"
+    else
+        echo "[PERINGATAN] Perbaikan watermark tahap SR gabungan belum tuntas; akan dicoba ulang pada update berikutnya atau jalankan manual dari Pengaturan Admin."
+    fi
+fi
 
 echo "[INFO] Memastikan cron penjadwalan otomatis (tutup sesi harian 23:59 WIB) aktif..."
 cat > /etc/cron.d/hamp-pamsimas-schedule <<EOF
